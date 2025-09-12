@@ -8,6 +8,9 @@ class SlateBuilderCEP {
         this.jsxBridge = new JSXBridge(this.cs);
         this.testRunner = new TestRunner(this.jsxBridge);
         
+        // Load JSX files first
+        this.loadJSXFiles();
+        
         // Setup tests for development
         this.setupTests();
         this.initializeUI();
@@ -17,6 +20,28 @@ class SlateBuilderCEP {
         // Initial preview update after a short delay to let settings load
         setTimeout(() => this.updatePreview(), 300);
         console.log('SlateBuilderCEP initialized');
+    }
+    
+    loadJSXFiles() {
+        console.log('Loading JSX files...');
+        
+        // List of JSX files to load in order
+        const jsxFiles = [
+            'jsx/utils.jsx',
+            'jsx/parseInput.jsx',
+            'jsx/buildSlates.jsx',
+            'jsx/ppro.jsx'
+        ];
+        
+        // Load each JSX file
+        jsxFiles.forEach((file, index) => {
+            this.cs.evalScript(`$.evalFile('${file}')`, (result) => {
+                console.log(`Loaded ${file}:`, result);
+                if (result === "EvalScript error.") {
+                    console.error(`Failed to load ${file}`);
+                }
+            });
+        });
     }
     
     initializeUI() {

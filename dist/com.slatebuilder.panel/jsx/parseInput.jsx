@@ -19,9 +19,9 @@ function parseInput(text, kind, globals) {
         }
         
         var g = (typeof globals === 'string') ? JSON.parse(globals) : (globals || {});
-        var project = (g.project || "").trim();
-        var evs = (g.evs || "").trim(); 
-        var music = (g.music || "").trim();
+        var project = String(g.project || "").trim();
+        var evs = String(g.evs || "").trim(); 
+        var music = String(g.music || "").trim();
 
         if ((kind || "").toLowerCase() === "csv") {
             $.writeln("parseInput: About to call csvRows");
@@ -35,7 +35,7 @@ function parseInput(text, kind, globals) {
             }
             if (!rows.length) throw "Empty CSV";
             
-            var hdr = rows[0].map(function(h) { return h.toUpperCase(); });
+            var hdr = rows[0].map(function(h) { return String(h || "").toUpperCase(); });
             var idx = {
                 DATE: hdr.indexOf("DATE"), 
                 DESC: hdr.indexOf("DESCRIPTION"), 
@@ -84,7 +84,7 @@ function parseInput(text, kind, globals) {
         } else {
             var lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
             lines = lines.map(function(l) { 
-                return l && typeof l === 'string' ? l.trim() : ''; 
+                return String(l || "").trim(); 
             }).filter(function(l) { return l.length > 0; });
             
             if (lines.length === 1) {
@@ -166,7 +166,7 @@ function csvRows(t) {
     var rows = [];
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
-        if (line && typeof line === 'string' && line.trim()) {
+        if (line && String(line || "").trim()) {
             var cells = parseCSVLine(line);
             rows.push(cells);
         }
@@ -193,7 +193,7 @@ function parseCSVLine(line) {
                 inQuotes = !inQuotes;
             }
         } else if (char === ',' && !inQuotes) {
-            result.push(current.trim());
+            result.push(String(current || "").trim());
             current = '';
         } else {
             current += char;
@@ -201,6 +201,6 @@ function parseCSVLine(line) {
         i++;
     }
     
-    result.push(current.trim());
+    result.push(String(current || "").trim());
     return result;
 }
