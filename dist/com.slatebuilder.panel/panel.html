@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Slate Builder</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            font-size: 12px;
+            background: #1a1a1a;
+            color: #e8e8e8;
+            height: 100vh;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+        }
+        
+        .main-container {
+            display: flex;
+            height: 100vh;
+            gap: 1px;
+        }
+        
+        .preview-column {
+            flex: 0 0 50%;
+            background: #1a1a1a;
+            padding: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            min-width: 350px;
+        }
+        
+        .controls-column {
+            flex: 1;
+            background: #1a1a1a;
+            padding: 12px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            min-width: 350px;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #2a2a2a 0%, #1e1e1e 100%);
+            padding: 16px;
+            border-bottom: 2px solid #00a8ff;
+            border-radius: 8px 8px 0 0;
+            margin-bottom: 12px;
+        }
+        
+        .header h1 {
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 700;
+            margin-bottom: 4px;
+        }
+        
+        .section {
+            background: linear-gradient(135deg, #252525 0%, #2a2a2a 100%);
+            margin-bottom: 12px;
+            border-radius: 8px;
+            border: 1px solid #404040;
+            overflow: hidden;
+        }
+        
+        .section-header {
+            background: linear-gradient(135deg, #2a2a2a 0%, #1e1e1e 100%);
+            padding: 12px 16px;
+            border-bottom: 1px solid #00a8ff;
+            font-weight: 600;
+            font-size: 13px;
+            color: #00a8ff;
+        }
+        
+        .section-content {
+            padding: 16px;
+        }
+        
+        #inputText {
+            width: 100%;
+            height: 120px;
+            background: #1a1a1a;
+            color: #e8e8e8;
+            border: 2px solid #404040;
+            border-radius: 8px;
+            padding: 12px;
+            font-family: 'SF Mono', 'Monaco', 'Menlo', 'Consolas', monospace;
+            font-size: 11px;
+            resize: vertical;
+            outline: none;
+        }
+        
+        #inputText:focus {
+            border-color: #00a8ff;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 16px;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            background: linear-gradient(135deg, #00a8ff 0%, #0078d4 100%);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 20px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            min-width: 120px;
+        }
+        
+        button:hover:not(:disabled) {
+            background: linear-gradient(135deg, #0078d4 0%, #005a9e 100%);
+            transform: translateY(-1px);
+        }
+        
+        button:disabled {
+            background: linear-gradient(135deg, #404040 0%, #4a4a4a 100%);
+            color: #6b6b6b;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .slider-group {
+            margin-bottom: 16px;
+        }
+        
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 11px;
+            color: #b8b8b8;
+        }
+        
+        .slider {
+            width: 100%;
+            height: 6px;
+            background: #404040;
+            border-radius: 3px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+        
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            background: #00a8ff;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        
+        .color-picker-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        
+        .color-picker {
+            width: 24px;
+            height: 24px;
+            border: 1px solid #404040;
+            border-radius: 4px;
+            cursor: pointer;
+            -webkit-appearance: none;
+            background: none;
+            padding: 0;
+        }
+        
+        .color-picker::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        
+        .color-picker::-webkit-color-swatch {
+            border: none;
+            border-radius: 3px;
+        }
+        
+        .color-label {
+            font-size: 11px;
+            color: #b8b8b8;
+            min-width: 80px;
+        }
+        
+        .logo-controls {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        
+        .logo-preview {
+            width: 60px;
+            height: 30px;
+            background: #404040;
+            border-radius: 4px;
+            border: 1px solid #555;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            color: #888;
+        }
+        
+        .small-btn {
+            padding: 8px 12px;
+            font-size: 10px;
+            min-width: 80px;
+        }
+        
+        #messageArea {
+            margin-top: 12px;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 11px;
+            min-height: 16px;
+        }
+        
+        .success {
+            background: rgba(52, 199, 89, 0.2);
+            color: #34c759;
+            border: 1px solid #34c759;
+        }
+        
+        .error {
+            background: rgba(255, 69, 58, 0.2);
+            color: #ff453a;
+            border: 1px solid #ff453a;
+        }
+        
+        .info {
+            background: rgba(0, 168, 255, 0.2);
+            color: #00a8ff;
+            border: 1px solid #00a8ff;
+        }
+        
+        .preview-container {
+            padding: 12px;
+            background: #0a0a0a;
+            border-radius: 8px;
+            border: 1px solid #333;
+            margin-top: 12px;
+        }
+        
+        .slate-preview {
+            width: 100%;
+            height: 0;
+            padding-bottom: 56.25%; /* 16:9 aspect ratio */
+            position: relative;
+            background: linear-gradient(135deg, #1a1a1a 0%, #000 100%);
+            border: 2px solid #333;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        
+        .preview-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(ellipse at center, #1a1a1a 0%, #000 100%);
+        }
+        
+        .preview-logo {
+            position: absolute;
+            max-width: 80px;
+            max-height: 40px;
+            transform-origin: center;
+            transition: all 0.2s ease;
+            object-fit: contain;
+        }
+        
+        .preview-date {
+            position: absolute;
+            font-size: 11px;
+            font-weight: 600;
+            color: #ffffff;
+            text-align: center;
+            transform: translateX(-50%);
+        }
+        
+        .preview-title {
+            position: absolute;
+            font-size: 24px;
+            font-weight: 700;
+            color: #ffdd00;
+            text-align: center;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 90%;
+        }
+        
+        .preview-evs {
+            position: absolute;
+            font-size: 18px;
+            font-weight: 600;
+            color: #ffdd00;
+            text-align: center;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 90%;
+        }
+        
+        .preview-music {
+            position: absolute;
+            font-size: 12px;
+            font-weight: 500;
+            color: #ffdd00;
+            text-align: center;
+            transform: translateX(-50%);
+        }
+        
+        .preview-trt {
+            position: absolute;
+            font-size: 12px;
+            font-weight: 500;
+            color: #ffffff;
+            text-align: center;
+            transform: translateX(-50%);
+        }
+        
+        .preview-info {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 9px;
+            font-weight: 400;
+            color: #888;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 2px 8px;
+            border-radius: 2px;
+            white-space: nowrap;
+        }
+        
+        .text-control-group {
+            margin-bottom: 20px;
+            padding: 12px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            border: 1px solid #333;
+        }
+        
+        .text-control-title {
+            color: #00a8ff;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            padding: 0;
+        }
+        
+        .text-controls-row {
+            display: flex;
+            gap: 16px;
+        }
+        
+        .slider-group-small {
+            flex: 1;
+            margin-bottom: 0;
+        }
+        
+        .slider-group-small .slider-label {
+            font-size: 10px;
+            margin-bottom: 6px;
+        }
+        
+        .slider-group-small .slider {
+            height: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <!-- Preview Column (Left) -->
+        <div class="preview-column">
+            <div class="header">
+                <h1>Slate Builder</h1>
+                <div style="font-size: 11px; color: #b8b8b8;">Professional slate automation for Premiere Pro</div>
+            </div>
+            
+            <!-- Live Preview - Always Visible -->
+            <div class="preview-container" style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
+                <div class="slate-preview" id="slatePreview">
+                    <div class="preview-bg">
+                        <img class="preview-logo" id="previewLogo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='50'%3E%3Crect width='100' height='50' fill='%23333'/%3E%3Ctext x='50' y='30' text-anchor='middle' fill='white' font-family='Arial' font-size='12'%3ELOGO%3C/text%3E%3C/svg%3E" alt="Logo">
+                        <div class="preview-date" id="previewDate">09/18/2025</div>
+                        <div class="preview-title" id="previewTitle">PROJECT NAME</div>
+                        <div class="preview-evs" id="previewEvs">EVS NAME</div>
+                        <div class="preview-music" id="previewMusic">MUSIC: MUSIC CUT</div>
+                        <div class="preview-trt" id="previewTrt">TRT: 1:30</div>
+                        <div class="preview-info" id="previewInfo">Video: 1920x1080 59.94 • Audio: 5.1 SURROUND • PCM • Stereo Ch 1&2</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Controls Column (Right) -->
+        <div class="controls-column">
+            <!-- Data Source -->
+            <div class="section">
+                <div class="section-header">Data Source</div>
+                <div class="section-content">
+                    <textarea id="inputText" placeholder="Paste CSV data here or use Import CSV button...
+
+Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
+                    <div class="controls">
+                        <button id="importBtn">Import CSV</button>
+                        <button id="parseBtn">Parse Data</button>
+                        <button id="buildBtn" disabled>Build Slates</button>
+                    </div>
+                    <div id="messageArea"></div>
+                </div>
+            </div>
+
+            <!-- Logo Controls -->
+            <div class="section">
+                <div class="section-header">Logo Controls</div>
+                <div class="section-content">
+                    <div class="logo-controls">
+                        <div class="logo-preview">LOGO</div>
+                        <button class="small-btn" id="loadLogoBtn">Load Logo</button>
+                        <button class="small-btn" id="saveTemplateBtn">Save Template</button>
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>Position X</span>
+                            <span id="posXValue">960</span>
+                        </div>
+                        <input type="range" class="slider" id="positionX" min="0" max="1920" value="960">
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>Position Y</span>
+                            <span id="posYValue">540</span>
+                        </div>
+                        <input type="range" class="slider" id="positionY" min="0" max="1080" value="540">
+                    </div>
+                    
+                    <div class="slider-group">
+                        <div class="slider-label">
+                            <span>Logo Scale</span>
+                            <span id="scaleValue">100%</span>
+                        </div>
+                        <input type="range" class="slider" id="scale" min="10" max="300" value="100">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Text Controls -->
+            <div class="section">
+                <div class="section-header">Text Size & Position</div>
+                <div class="section-content">
+                    <!-- Title Controls -->
+                    <div class="text-control-group">
+                        <h4 class="text-control-title">Title Text</h4>
+                        <div class="text-controls-row">
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Size</span>
+                                    <span id="titleSizeValue">24px</span>
+                                </div>
+                                <input type="range" class="slider" id="titleSize" min="12" max="48" value="24">
+                            </div>
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Position Y</span>
+                                    <span id="titlePosYValue">50%</span>
+                                </div>
+                                <input type="range" class="slider" id="titlePosY" min="0" max="100" value="50">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- EVS Controls -->
+                    <div class="text-control-group">
+                        <h4 class="text-control-title">EVS Text</h4>
+                        <div class="text-controls-row">
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Size</span>
+                                    <span id="evsSizeValue">18px</span>
+                                </div>
+                                <input type="range" class="slider" id="evsSize" min="10" max="36" value="18">
+                            </div>
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Position Y</span>
+                                    <span id="evsPosYValue">60%</span>
+                                </div>
+                                <input type="range" class="slider" id="evsPosY" min="0" max="100" value="60">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Music Controls -->
+                    <div class="text-control-group">
+                        <h4 class="text-control-title">Music Text</h4>
+                        <div class="text-controls-row">
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Size</span>
+                                    <span id="musicSizeValue">12px</span>
+                                </div>
+                                <input type="range" class="slider" id="musicSize" min="8" max="24" value="12">
+                            </div>
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Position Y</span>
+                                    <span id="musicPosYValue">75%</span>
+                                </div>
+                                <input type="range" class="slider" id="musicPosY" min="0" max="100" value="75">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Date Controls -->
+                    <div class="text-control-group">
+                        <h4 class="text-control-title">Date Text</h4>
+                        <div class="text-controls-row">
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Size</span>
+                                    <span id="dateSizeValue">11px</span>
+                                </div>
+                                <input type="range" class="slider" id="dateSize" min="8" max="20" value="11">
+                            </div>
+                            <div class="slider-group-small">
+                                <div class="slider-label">
+                                    <span>Position Y</span>
+                                    <span id="datePosYValue">40%</span>
+                                </div>
+                                <input type="range" class="slider" id="datePosY" min="0" max="100" value="40">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Colors -->
+            <div class="section">
+                <div class="section-header">Colors</div>
+                <div class="section-content">
+                    <div class="color-picker-group">
+                        <input type="color" class="color-picker" id="titleColor" value="#ffdd00">
+                        <span class="color-label">Title Color</span>
+                    </div>
+                    <div class="color-picker-group">
+                        <input type="color" class="color-picker" id="musicColor" value="#ffdd00">
+                        <span class="color-label">Music Color</span>
+                    </div>
+                    <div class="color-picker-group">
+                        <input type="color" class="color-picker" id="dateColor" value="#ffffff">
+                        <span class="color-label">Date Color</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="lib/CSInterface.js"></script>
+    <script src="js/JSXBridge.js"></script>
+    <script src="js/TestRunner.js"></script>
+    <script src="panel.js"></script>
+</body>
+</html>
