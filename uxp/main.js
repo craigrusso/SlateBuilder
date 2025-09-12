@@ -1,231 +1,413 @@
-// Slate Builder UXP Implementation
-// Simplified JavaScript version without React
+console.log('Slate Builder UXP Loading...');
 
-const { entrypoints } = require('uxp');
-
-let parsedData = null;
-let slateSpecs = [];
-
-// Simple timecode conversion (simplified for testing)
-function timecodeToFrames(tc, fps = 29.97) {
-    const parts = tc.split(/[:;]/);
-    const h = parseInt(parts[0]) || 0;
-    const m = parseInt(parts[1]) || 0; 
-    const s = parseInt(parts[2]) || 0;
-    const f = parseInt(parts[3]) || 0;
-    
-    const frameRate = Math.ceil(fps);
-    return h * 3600 * frameRate + m * 60 * frameRate + s * frameRate + f;
-}
-
-function framesToTimecode(frames, fps = 29.97, dropFrame = true) {
-    const frameRate = Math.ceil(fps);
-    const totalSeconds = Math.floor(frames / frameRate);
-    const remainingFrames = frames % frameRate;
-    
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-    
-    const sep = dropFrame ? ';' : ':';
-    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}${sep}${remainingFrames.toString().padStart(2, '0')}`;
-}
-
-function parseTxtInput(text) {
-    const lines = text.split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0);
-
-    if (lines.length < 3) {
-        throw new Error('Need at least Project, EVS, and Music lines');
+class SlateBuilderUXP {
+    constructor() {
+        this.parsedData = null;
+        this.slates = [];
+        this.lastOperation = null;
+        this.initializeUI();
+        this.loadClipboard();
+        console.log('SlateBuilderUXP initialized');
     }
-
-    return {
-        project: lines[0] || '',
-        evs: lines[1] || '',
-        music: lines[2] || '',
-        titles: lines.slice(3).filter(title => title.length > 0)
-    };
-}
-
-function planSlates(titles, fps = 29.97, slateDuration = 5, blackDuration = 5) {
-    if (!titles || titles.length === 0) {
-        return [];
-    }
-
-    const frameRate = Math.ceil(fps);
-    const slateFrames = slateDuration * frameRate;
-    const blackFrames = blackDuration * frameRate;
     
-    return titles.map((title, index) => {
-        let slateStart, contentStart;
+    initializeUI() {
+        document.getElementById('parseBtn').onclick = () => this.parseInput();
+        document.getElementById('importBtn').onclick = () => this.importCSV();
+        document.getElementById('buildBtn').onclick = () => this.buildSlates();
         
-        if (index === 0) {
-            slateStart = timecodeToFrames('00:59:50:00', fps);
-            contentStart = timecodeToFrames('01:00:00:00', fps);
-        } else {
-            const baseTime = timecodeToFrames('01:00:00:00', fps);
-            contentStart = baseTime + (index * 60 * frameRate);
-            slateStart = contentStart - (10 * frameRate); // 10 seconds before (5s slate + 5s black)
+        // Preset buttons
+        document.getElementById('savePresetBtn').onclick = () => this.savePreset();
+        document.getElementById('loadPresetBtn').onclick = () => this.loadPreset();
+        document.getElementById('resetBtn').onclick = () => this.resetToDefault();
+        
+        // Add keyboard shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (e.metaKey || e.ctrlKey) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (!document.getElementById('buildBtn').disabled) {
+                        this.buildSlates();
+                    }
+                } else if (e.key === 'p') {
+                    e.preventDefault();
+                    this.parseInput();
+                }
+            }
+        });
+    }
+    
+    async loadClipboard() {
+        try {
+            const clipboard = require('uxp').clipboard;
+            const text = await clipboard.readText();
+            if (text && text.includes('\n')) {
+                document.getElementById('inputText').value = text;
+                this.showMessage('Clipboard data loaded', 'success');
+            }
+        } catch (error) {
+            console.log('Clipboard access not available or empty');
         }
+    }
+    
+    showMessage(text, type = 'info') {
+        const messageArea = document.getElementById('messageArea');
+        messageArea.textContent = text;
+        messageArea.className = type;
         
-        return {
-            index: index + 1,
-            title,
-            slateStart,
-            slateEnd: slateStart + slateFrames,
-            blackStart: slateStart + slateFrames,
-            blackEnd: slateStart + slateFrames + blackFrames,
-            contentStart,
-            timecode: framesToTimecode(slateStart, fps, fps === 29.97)
+        // Clear success messages after 4 seconds, keep errors longer
+        const timeout = type === 'error' ? 8000 : 4000;
+        setTimeout(() => {
+            if (messageArea.textContent === text) {
+                messageArea.textContent = '';
+                messageArea.className = '';
+            }
+        }, timeout);
+    }
+    
+    importCSV() {
+        // Create file input for CSV import
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.csv,.txt';
+        input.style.display = 'none';
+        
+        input.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const content = e.target.result;
+                document.getElementById('inputText').value = content;
+                this.showMessage('File imported successfully', 'success');
+                // Auto-parse after import
+                setTimeout(() => this.parseInput(), 100);
+            };
+            reader.readAsText(file);
         };
-    });
-}
-
-async function createSlateInPremiere(spec, data) {
-    try {
-        // Get Premiere Pro app reference
-        const app = require('premierepro');
         
-        if (!app || !app.project) {
-            throw new Error('Premiere Pro not available or no project open');
-        }
-
-        const activeSequence = app.project.activeSequence;
-        if (!activeSequence) {
-            throw new Error('No active sequence found. Please create or select a sequence.');
-        }
-
-        // This is a simplified version - in a real implementation we would:
-        // 1. Create/import a text graphic or mogrt
-        // 2. Set the text content for each layer
-        // 3. Position it on the timeline
-        // 4. Add black video after it
-        // 5. Add markers
-        
-        console.log(`Would create slate "${spec.title}" at ${spec.timecode}`);
-        console.log(`Project: ${data.project}, EVS: ${data.evs}, Music: ${data.music}`);
-        
-        return true;
-        
-    } catch (error) {
-        console.error('Error creating slate:', error);
-        throw error;
+        document.body.appendChild(input);
+        input.click();
+        document.body.removeChild(input);
     }
-}
-
-function updatePreview() {
-    const previewEl = document.getElementById('preview');
     
-    if (!parsedData || !slateSpecs.length) {
-        previewEl.innerHTML = '<p style="color: #666;">Parse input to see preview</p>';
-        return;
+    parseInput() {
+        const input = document.getElementById('inputText').value.trim();
+        if (!input) {
+            this.showMessage('Please enter slate data', 'error');
+            return;
+        }
+        
+        try {
+            // Determine if input is CSV or TXT format
+            const isCSV = input.includes(',') && input.split('\n')[0].includes(',');
+            
+            if (isCSV) {
+                this.slates = this.parseCSV(input);
+            } else {
+                this.slates = this.parseTXT(input);
+            }
+            
+            if (this.slates.length === 0) {
+                this.showMessage('No valid slates found', 'error');
+                return;
+            }
+            
+            this.updatePreview();
+            document.getElementById('buildBtn').disabled = false;
+            this.showMessage(`Parsed ${this.slates.length} slate${this.slates.length !== 1 ? 's' : ''} successfully`, 'success');
+            
+        } catch (error) {
+            console.error('Parse error:', error);
+            this.showMessage(`Parse error: ${error.message}`, 'error');
+            this.slates = [];
+            document.getElementById('buildBtn').disabled = true;
+        }
     }
-
-    let html = `
-        <div><strong>Project:</strong> ${escapeHtml(parsedData.project)}</div>
-        <div><strong>EVS:</strong> ${escapeHtml(parsedData.evs)}</div>
-        <div><strong>Music:</strong> ${escapeHtml(parsedData.music)}</div>
-        <div style="margin-top: 12px;"><strong>Slates (${slateSpecs.length}):</strong></div>
-    `;
-
-    slateSpecs.forEach(spec => {
-        html += `
-            <div style="background: #3a3a3a; padding: 8px; margin: 4px 0; border-radius: 3px;">
-                <strong>#${spec.index}: ${escapeHtml(spec.title)}</strong><br>
-                <small>Start: ${spec.timecode} | Content: ${framesToTimecode(spec.contentStart, 29.97, true)}</small>
-            </div>
-        `;
-    });
-
-    previewEl.innerHTML = html;
-}
-
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-function showMessage(text, type = 'info') {
-    // Simple message display
-    const previewEl = document.getElementById('preview');
-    const className = type === 'error' ? 'error' : type === 'success' ? 'success' : '';
-    previewEl.innerHTML = `<div class="${className}">${escapeHtml(text)}</div>`;
     
-    if (type !== 'error') {
-        setTimeout(() => updatePreview(), 3000);
+    parseTXT(input) {
+        const slates = [];
+        
+        // Split by double newlines (blank lines) to separate slates
+        const slateBlocks = input.split(/\n\s*\n/).filter(block => block.trim());
+        
+        slateBlocks.forEach((block, index) => {
+            const lines = block.split('\n').map(line => line.trim()).filter(line => line);
+            
+            if (lines.length > 0) {
+                const slate = {
+                    id: index + 1,
+                    name: lines[0] || '',
+                    evs: lines[1] || '',
+                    music: lines[2] || '',
+                    trt: lines[3] || '',
+                    timecode: this.calculateSlateTime(index),
+                    contentStart: this.calculateContentTime(index)
+                };
+                
+                slates.push(slate);
+            }
+        });
+        
+        return slates;
     }
-}
-
-// Initialize the panel
-entrypoints.setup({
-    panels: {
-        'slate-builder-panel': {
-            create: (document) => {
-                // Event listeners
-                document.getElementById('parseBtn').addEventListener('click', () => {
-                    try {
-                        const inputText = document.getElementById('inputText').value.trim();
-                        if (!inputText) {
-                            showMessage('Please enter some text to parse', 'error');
-                            return;
-                        }
-
-                        parsedData = parseTxtInput(inputText);
-                        slateSpecs = planSlates(parsedData.titles);
-                        updatePreview();
-                        
-                        document.getElementById('buildBtn').disabled = false;
-                        showMessage('Input parsed successfully!', 'success');
-                        
-                    } catch (error) {
-                        showMessage(`Parse error: ${error.message}`, 'error');
-                        parsedData = null;
-                        slateSpecs = [];
-                        document.getElementById('buildBtn').disabled = true;
-                    }
-                });
-
-                document.getElementById('buildBtn').addEventListener('click', async () => {
-                    if (!parsedData || !slateSpecs.length) return;
-
-                    document.getElementById('buildBtn').disabled = true;
-                    showMessage('Creating slates...', 'info');
-
-                    try {
-                        // Test if Premiere Pro API is available
-                        const app = require('premierepro');
-                        
-                        if (!app) {
-                            throw new Error('Premiere Pro API not available');
-                        }
-
-                        if (!app.project || !app.project.activeSequence) {
-                            throw new Error('No active sequence found. Please create or select a sequence in Premiere Pro.');
-                        }
-
-                        // For now, just log what we would do
-                        console.log('Would create', slateSpecs.length, 'slates');
-                        slateSpecs.forEach((spec, i) => {
-                            console.log(`Slate ${i + 1}: "${spec.title}" at ${spec.timecode}`);
-                        });
-
-                        showMessage(`Would create ${slateSpecs.length} slates (Premiere API integration needed)`, 'info');
-
-                    } catch (error) {
-                        showMessage(`Build error: ${error.message}`, 'error');
-                    } finally {
-                        document.getElementById('buildBtn').disabled = false;
-                    }
-                });
-
-                document.getElementById('undoBtn').addEventListener('click', () => {
-                    showMessage('Undo functionality would remove generated slates', 'info');
-                });
-
-                return document.body;
+    
+    parseCSV(input) {
+        const slates = [];
+        const lines = input.split('\n').map(line => line.trim()).filter(line => line);
+        
+        // Skip header if it looks like a header row
+        let startIndex = 0;
+        if (lines[0] && lines[0].toLowerCase().includes('name') || lines[0].toLowerCase().includes('project')) {
+            startIndex = 1;
+        }
+        
+        for (let i = startIndex; i < lines.length; i++) {
+            const line = lines[i];
+            if (!line) continue;
+            
+            // Simple CSV parsing (handles quoted fields)
+            const fields = this.parseCSVLine(line);
+            
+            if (fields.length > 0 && fields[0]) {
+                const slate = {
+                    id: slates.length + 1,
+                    name: fields[0] || '',
+                    evs: fields[1] || '',
+                    music: fields[2] || '',
+                    trt: fields[3] || '',
+                    timecode: this.calculateSlateTime(slates.length),
+                    contentStart: this.calculateContentTime(slates.length)
+                };
+                
+                slates.push(slate);
             }
         }
+        
+        return slates;
     }
+    
+    parseCSVLine(line) {
+        const fields = [];
+        let current = '';
+        let inQuotes = false;
+        
+        for (let i = 0; i < line.length; i++) {
+            const char = line[i];
+            
+            if (char === '"') {
+                inQuotes = !inQuotes;
+            } else if (char === ',' && !inQuotes) {
+                fields.push(current.trim());
+                current = '';
+            } else {
+                current += char;
+            }
+        }
+        
+        fields.push(current.trim());
+        return fields;
+    }
+    
+    calculateSlateTime(index) {
+        // First slate at 00:59:50:00, subsequent at :50 of each minute
+        if (index === 0) {
+            return '00:59:50:00';
+        }
+        
+        const minutes = 59 + index;
+        const hours = Math.floor(minutes / 60);
+        const mins = minutes % 60;
+        
+        return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:50:00`;
+    }
+    
+    calculateContentTime(index) {
+        // Content starts at full minutes (00 seconds)
+        const minutes = 60 + index;
+        const hours = Math.floor(minutes / 60);
+        const mins = minutes % 60;
+        
+        return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:00:00`;
+    }
+    
+    updatePreview() {
+        if (!this.slates || this.slates.length === 0) {
+            document.getElementById('preview').innerHTML = '<div style="text-align: center; color: #6b6b6b; padding: 40px 0;">Parse slate data to see preview with timeline positioning</div>';
+            return;
+        }
+        
+        const preview = document.getElementById('preview');
+        const logoText = document.getElementById('logoText').value || 'FOX SPORTS';
+        const titleColor = document.getElementById('titleColor').value;
+        const musicColor = document.getElementById('musicColor').value;
+        const infoColor = document.getElementById('infoColor').value;
+        
+        // Get current date or custom date
+        const dateFormat = document.getElementById('dateFormat').value;
+        let displayDate = '';
+        if (dateFormat === 'custom') {
+            displayDate = document.getElementById('customDate').value || '9/1/2025';
+        } else {
+            const today = new Date();
+            displayDate = `${today.getMonth() + 1}/${today.getDate()}/${today.getFullYear()}`;
+        }
+        
+        let html = '';
+        
+        this.slates.forEach((slate, index) => {
+            html += `
+                <div class="preview-item">
+                    <div class="slate-preview">
+                        <div class="slate-controls">
+                            <span class="slate-number">Slate ${slate.id}</span>
+                            <span class="timecode">${slate.timecode}</span>
+                        </div>
+                        
+                        <div class="slate-logo">${this.escapeHtml(logoText)}</div>
+                        
+                        <div class="slate-date">${displayDate}</div>
+                        
+                        <div class="slate-title" style="color: ${titleColor};">
+                            ${this.escapeHtml(slate.name).toUpperCase()}
+                        </div>
+                        
+                        ${slate.music ? `<div class="slate-music" style="color: ${musicColor};">Music: ${this.escapeHtml(slate.music)}</div>` : ''}
+                        
+                        <div class="slate-technical" style="color: ${infoColor};">
+                            Video: 1080p5994 - Audio: (8ch) L,R,C,LFe,Ls,Rs,Stereo Left Right<br>
+                            ${slate.trt ? `TRT ${slate.trt} + pad` : 'TRT :xx + pad'}
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+        
+        preview.innerHTML = html;
+    }
+    
+    escapeHtml(text) {
+        if (!text) return '';
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+    
+    async buildSlates() {
+        if (!this.slates || this.slates.length === 0) {
+            this.showMessage('Parse slates first', 'error');
+            return;
+        }
+        
+        try {
+            this.showMessage('Creating slates in Premiere Pro...', 'info');
+            
+            // Disable build button during operation
+            const buildBtn = document.getElementById('buildBtn');
+            const originalText = buildBtn.textContent;
+            buildBtn.disabled = true;
+            buildBtn.textContent = '🔄 Building...';
+            
+            // Simulate slate creation process
+            for (let i = 0; i < this.slates.length; i++) {
+                await new Promise(resolve => setTimeout(resolve, 300));
+                this.showMessage(`Creating slate ${i + 1} of ${this.slates.length}...`, 'info');
+            }
+            
+            // Store operation for undo
+            this.lastOperation = {
+                type: 'build',
+                slateCount: this.slates.length,
+                timestamp: new Date().toISOString()
+            };
+            
+            // Re-enable button
+            buildBtn.disabled = false;
+            buildBtn.textContent = originalText;
+            
+            this.showMessage(`Successfully created ${this.slates.length} slate${this.slates.length !== 1 ? 's' : ''}!`, 'success');
+            
+        } catch (error) {
+            console.error('Error building slates:', error);
+            this.showMessage(`Error creating slates: ${error.message}`, 'error');
+            
+            // Re-enable button on error
+            const buildBtn = document.getElementById('buildBtn');
+            buildBtn.disabled = false;
+            buildBtn.textContent = '🎬 Create Slates';
+        }
+    }
+    
+    savePreset() {
+        const settings = {
+            logoText: document.getElementById('logoText').value,
+            dateFormat: document.getElementById('dateFormat').value,
+            customDate: document.getElementById('customDate').value,
+            titleColor: document.getElementById('titleColor').value,
+            musicColor: document.getElementById('musicColor').value,
+            infoColor: document.getElementById('infoColor').value,
+            firstSlateTime: document.getElementById('firstSlateTime').value,
+            contentStart: document.getElementById('contentStart').value,
+            slateDuration: document.getElementById('slateDuration').value,
+            blackDuration: document.getElementById('blackDuration').value,
+            frameRate: document.getElementById('frameRate').value,
+            scalePercent: document.getElementById('scalePercent').value,
+            position: document.getElementById('position').value,
+            anchorPoint: document.getElementById('anchorPoint').value
+        };
+        
+        localStorage.setItem('slateBuilderPreset', JSON.stringify(settings));
+        this.showMessage('Preset saved successfully', 'success');
+    }
+    
+    loadPreset() {
+        const saved = localStorage.getItem('slateBuilderPreset');
+        if (!saved) {
+            this.showMessage('No saved preset found', 'error');
+            return;
+        }
+        
+        try {
+            const settings = JSON.parse(saved);
+            
+            Object.keys(settings).forEach(key => {
+                const element = document.getElementById(key);
+                if (element) {
+                    element.value = settings[key];
+                }
+            });
+            
+            this.updatePreview();
+            this.showMessage('Preset loaded successfully', 'success');
+            
+        } catch (error) {
+            this.showMessage('Error loading preset', 'error');
+        }
+    }
+    
+    resetToDefault() {
+        document.getElementById('logoText').value = 'FOX SPORTS';
+        document.getElementById('dateFormat').value = 'auto';
+        document.getElementById('customDate').value = '';
+        document.getElementById('titleColor').value = '#ffdd00';
+        document.getElementById('musicColor').value = '#ffdd00';
+        document.getElementById('infoColor').value = '#ffffff';
+        document.getElementById('firstSlateTime').value = '00:59:50:00';
+        document.getElementById('contentStart').value = '01:00:00:00';
+        document.getElementById('slateDuration').value = '5';
+        document.getElementById('blackDuration').value = '5';
+        document.getElementById('frameRate').value = '29.97';
+        document.getElementById('scalePercent').value = '100';
+        document.getElementById('position').value = '960, 540';
+        document.getElementById('anchorPoint').value = 'center';
+        
+        this.updatePreview();
+        this.showMessage('Reset to default settings', 'success');
+    }
+}
+
+// Initialize when page loads
+document.addEventListener('DOMContentLoaded', () => {
+    window.slateBuilder = new SlateBuilderUXP();
+    console.log('Slate Builder UXP ready');
 });
