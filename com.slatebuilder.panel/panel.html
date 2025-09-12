@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Slate Builder</title>
+    <style>
+        body {
+            background-color: #1e1e1e;
+            color: #e8e8e8;
+            font-family: "Adobe Clean", Arial, sans-serif;
+            margin: 0;
+            padding: 12px;
+            font-size: 12px;
+        }
+        
+        .panel-section {
+            background-color: #2a2a2a;
+            border: 1px solid #3a3a3a;
+            border-radius: 3px;
+            padding: 14px;
+            margin-bottom: 10px;
+        }
+        
+        .section-header {
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+        
+        .section-desc {
+            color: #b8b8b8;
+            font-size: 10px;
+            margin-bottom: 14px;
+            line-height: 1.4;
+        }
+        
+        textarea {
+            width: 100%;
+            height: 90px;
+            background-color: #181818;
+            color: #ffffff;
+            border: 1px solid #404040;
+            border-radius: 2px;
+            padding: 10px;
+            font-family: "Source Code Pro", Consolas, monospace;
+            font-size: 11px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+        
+        textarea:focus {
+            outline: none;
+            border-color: #46a0f5;
+            background-color: #1a1a1a;
+        }
+        
+        .control-row {
+            margin-top: 12px;
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        
+        .control-item {
+            flex: 0 0 auto;
+        }
+        
+        .control-item label {
+            display: block;
+            color: #c8c8c8;
+            font-size: 9px;
+            font-weight: 600;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .control-item input {
+            background-color: #181818;
+            color: #ffffff;
+            border: 1px solid #404040;
+            border-radius: 2px;
+            padding: 5px 7px;
+            width: 50px;
+            font-size: 11px;
+        }
+        
+        .control-item input:focus {
+            outline: none;
+            border-color: #46a0f5;
+            background-color: #1a1a1a;
+        }
+        
+        .control-item input[type="text"] {
+            width: 70px;
+        }
+        
+        .button-section {
+            margin-top: 6px;
+        }
+        
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 11px;
+            margin-bottom: 6px;
+            border: none;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            letter-spacing: 0.3px;
+        }
+        
+        .btn-primary {
+            background-color: #46a0f5;
+            color: #ffffff;
+        }
+        
+        .btn-primary:hover {
+            background-color: #5eb0ff;
+        }
+        
+        .btn-success {
+            background-color: #00d084;
+            color: #ffffff;
+        }
+        
+        .btn-success:hover {
+            background-color: #00e094;
+        }
+        
+        .btn-danger {
+            background-color: #ff6b6b;
+            color: #ffffff;
+        }
+        
+        .btn-danger:hover {
+            background-color: #ff7b7b;
+        }
+        
+        .btn:disabled {
+            background-color: #4a4a4a;
+            color: #8a8a8a;
+            cursor: not-allowed;
+        }
+        
+        .btn:active {
+            transform: translateY(0.5px);
+        }
+        
+        .status-message {
+            margin-top: 10px;
+            padding: 9px 12px;
+            border-radius: 3px;
+            font-size: 11px;
+            font-weight: 500;
+            display: none;
+            border-left: 3px solid;
+        }
+        
+        .status-success {
+            background-color: rgba(0, 208, 132, 0.15);
+            color: #00d084;
+            border-left-color: #00d084;
+        }
+        
+        .status-error {
+            background-color: rgba(255, 107, 107, 0.15);
+            color: #ff6b6b;
+            border-left-color: #ff6b6b;
+        }
+        
+        .status-info {
+            background-color: rgba(70, 160, 245, 0.15);
+            color: #46a0f5;
+            border-left-color: #46a0f5;
+        }
+        
+        .parse-info {
+            margin-top: 8px;
+            padding: 8px 10px;
+            background-color: rgba(70, 160, 245, 0.08);
+            border-radius: 2px;
+            font-size: 10px;
+            color: #b8b8b8;
+            display: none;
+        }
+        
+        .parse-info .detected-field {
+            color: #46a0f5;
+            font-weight: 600;
+        }
+        
+        .import-section {
+            margin-top: 8px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        
+        .btn-small {
+            display: inline-block;
+            width: auto;
+            padding: 6px 12px;
+            margin: 0;
+            font-size: 10px;
+            font-weight: 600;
+            border: none;
+            border-radius: 2px;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .btn-outline {
+            background-color: transparent;
+            color: #46a0f5;
+            border: 1px solid #46a0f5;
+        }
+        
+        .btn-outline:hover {
+            background-color: #46a0f5;
+            color: #ffffff;
+        }
+        
+        .file-input {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="panel-section">
+        <div class="section-header">Slate Builder</div>
+        <div class="section-desc">
+            Professional MOGRT automation for Premiere Pro<br>
+            Smart parsing detects dates, TRT values, and slate titles automatically
+        </div>
+    </div>
+
+    <div class="panel-section">
+        <div class="section-header">Input Data</div>
+        <textarea id="inputData" placeholder="Paste any slate data - lines can be in any order:
+
+Examples:
+FOX NFL SUNDAY WEEK 3
+EVS-3A
+OPEN
+TEASE
+12/15/2024
+3:30
+
+Or CSV format:
+DATE,DESCRIPTION,EVS,MUSIC
+12/15/2024,OPEN,EVS-3A,Music Cut 2B
+xx/xx/xxxx,TEASE,EVS-3A,Music Cut 2B"></textarea>
+        
+        <div id="parseInfo" class="parse-info"></div>
+        
+        <div class="import-section">
+            <button id="importBtn" class="btn-small btn-outline">Import CSV</button>
+            <input type="file" id="fileInput" class="file-input" accept=".csv,.txt">
+            <span id="importStatus" style="font-size: 10px; color: #888;"></span>
+        </div>
+        
+        <div class="control-row">
+            <div class="control-item">
+                <label>Slate Duration</label>
+                <input type="number" id="slateDuration" value="5" min="1" max="30">
+            </div>
+            <div class="control-item">
+                <label>Black Duration</label>
+                <input type="number" id="blackDuration" value="5" min="1" max="30">
+            </div>
+            <div class="control-item">
+                <label>TRT Override</label>
+                <input type="text" id="trtValue" placeholder="3:30">
+            </div>
+        </div>
+    </div>
+
+    <div class="panel-section">
+        <div class="button-section">
+            <button id="parseBtn" class="btn btn-primary">Parse Data</button>
+            <button id="buildBtn" class="btn btn-success" disabled>Build Slates in Timeline</button>
+            <button id="undoBtn" class="btn btn-danger" disabled>Undo Build</button>
+        </div>
+        <div id="statusMsg" class="status-message"></div>
+    </div>
+
+    <script>
+        // Handle node.js global symbols
+        if (typeof module === 'object') {
+            window.module = module;
+            module = undefined;
+        }
+        if (typeof exports === 'object') {
+            window.exports = exports;
+            exports = undefined;
+        }
+        
+        console.log('Slate Builder panel initialized');
+        
+        var parsedData = null;
+        
+        function showStatus(message, type) {
+            var status = document.getElementById('statusMsg');
+            status.textContent = message;
+            status.className = 'status-message status-' + type;
+            status.style.display = 'block';
+        }
+        
+        function showParseInfo(info) {
+            var parseInfo = document.getElementById('parseInfo');
+            parseInfo.innerHTML = info;
+            parseInfo.style.display = info ? 'block' : 'none';
+        }
+        
+        function setButtons(parseEnabled, buildEnabled, undoEnabled) {
+            document.getElementById('parseBtn').disabled = !parseEnabled;
+            document.getElementById('buildBtn').disabled = !buildEnabled;
+            document.getElementById('undoBtn').disabled = !undoEnabled;
+        }
+        
+        // Smart field detection functions
+        function isDate(str) {
+            if (!str) return false;
+            str = str.replace(/^\s+|\s+$/g, '');
+            
+            // MM/DD/YYYY or MM/DD/YY
+            var datePattern = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/;
+            var match = str.match(datePattern);
+            if (match) {
+                var mm = parseInt(match[1]);
+                var dd = parseInt(match[2]);
+                var yyyy = parseInt(match[3]);
+                if (yyyy < 100) yyyy += 2000; // Convert YY to YYYY
+                return mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && yyyy >= 2000;
+            }
+            return false;
+        }
+        
+        function isTRT(str) {
+            if (!str) return false;
+            str = str.replace(/^\s+|\s+$/g, '');
+            
+            // :30, 3:30, 1:23:45 formats
+            return /^(\d+:)?\d{1,2}:\d{2}$/.test(str) || /^:\d{2}$/.test(str);
+        }
+        
+        function isEVS(str) {
+            if (!str) return false;
+            str = str.replace(/^\s+|\s+$/g, '').toLowerCase();
+            
+            // EVS-3A, evs3, EVS patterns
+            return str.indexOf('evs') === 0 || /^[a-z0-9]+-[a-z0-9]+$/i.test(str);
+        }
+        
+        function isMusic(str) {
+            if (!str) return false;
+            str = str.toLowerCase();
+            
+            // Contains music-related words
+            return str.indexOf('cut') !== -1 || str.indexOf('music') !== -1 || 
+                   str.indexOf('anthem') !== -1 || str.indexOf('track') !== -1 ||
+                   (str.indexOf('"') !== -1 && str.length > 5);
+        }
+        
+        function smartParse(lines) {
+            var result = {
+                project: '',
+                evs: '',
+                music: '',
+                trt: '',
+                date: '',
+                titles: []
+            };
+            
+            var detectedFields = [];
+            
+            for (var i = 0; i < lines.length; i++) {
+                var line = lines[i];
+                var detected = false;
+                
+                if (isDate(line)) {
+                    result.date = line;
+                    detectedFields.push('Date: <span class="detected-field">' + line + '</span>');
+                    detected = true;
+                } else if (isTRT(line)) {
+                    result.trt = line;
+                    detectedFields.push('TRT: <span class="detected-field">' + line + '</span>');
+                    detected = true;
+                } else if (isEVS(line)) {
+                    result.evs = line;
+                    detectedFields.push('EVS: <span class="detected-field">' + line + '</span>');
+                    detected = true;
+                } else if (isMusic(line)) {
+                    result.music = line;
+                    detectedFields.push('Music: <span class="detected-field">' + line + '</span>');
+                    detected = true;
+                }
+                
+                if (!detected) {
+                    // If not a special field, determine if it's project or title
+                    if (!result.project && line.length > 8) {
+                        result.project = line;
+                        detectedFields.push('Project: <span class="detected-field">' + line + '</span>');
+                    } else {
+                        result.titles.push(line);
+                    }
+                }
+            }
+            
+            return { data: result, detected: detectedFields };
+        }
+        
+        document.getElementById('parseBtn').onclick = function() {
+            var input = document.getElementById('inputData').value;
+            input = input.replace(/^\s+|\s+$/g, '');
+            
+            if (!input) {
+                showStatus('Please enter slate data', 'error');
+                showParseInfo('');
+                return;
+            }
+            
+            var lines = input.split('\n');
+            var cleanLines = [];
+            for (var i = 0; i < lines.length; i++) {
+                var line = lines[i].replace(/^\s+|\s+$/g, '').replace(/\r/g, '');
+                if (line) {
+                    cleanLines.push(line);
+                }
+            }
+            
+            // Check if CSV format
+            var isCSV = cleanLines.length > 0 && cleanLines[0].indexOf(',') !== -1;
+            
+            if (isCSV) {
+                // Handle CSV with smart filtering
+                var dataLines = cleanLines.slice(1); // Skip header row
+                var validItems = [];
+                
+                for (var i = 0; i < dataLines.length; i++) {
+                    var parts = dataLines[i].split(',');
+                    if (parts.length >= 2) {
+                        var title = parts[1] ? parts[1].replace(/^\s+|\s+$/g, '').replace(/"/g, '') : '';
+                        var date = parts[0] ? parts[0].replace(/^\s+|\s+$/g, '') : '';
+                        
+                        // Skip if it's clearly a header or placeholder
+                        var titleLower = title.toLowerCase();
+                        var dateLower = date.toLowerCase();
+                        
+                        // Skip header rows
+                        if (titleLower === 'description' || titleLower === 'title' || 
+                            dateLower === 'date' || dateLower === 'matchup') {
+                            continue;
+                        }
+                        
+                        // Skip placeholder rows - look for patterns that indicate placeholders
+                        if (title === '' || 
+                            titleLower.indexOf('template') !== -1 ||
+                            titleLower.indexOf('example') !== -1 ||
+                            dateLower.indexOf('xx/xx') !== -1 ||
+                            dateLower.indexOf('mm/dd') !== -1 ||
+                            (date.length > 0 && !isDate(date) && dateLower !== '' && 
+                             dateLower.indexOf('season') === -1 && dateLower.indexOf('week') === -1)) {
+                            continue;
+                        }
+                        
+                        // If we have a real title, include it (even if other fields are missing)
+                        if (title.length > 0) {
+                            validItems.push({
+                                date: date || null,
+                                title: title,
+                                evs: parts[2] ? parts[2].replace(/^\s+|\s+$/g, '') : '',
+                                music: parts[3] ? parts[3].replace(/^\s+|\s+$/g, '').replace(/"/g, '') : ''
+                            });
+                        }
+                    }
+                }
+                
+                parsedData = { type: 'csv', items: validItems };
+                showStatus('Parsed ' + validItems.length + ' CSV slate' + (validItems.length === 1 ? '' : 's'), 'success');
+                showParseInfo('CSV format detected with ' + validItems.length + ' slate' + (validItems.length === 1 ? '' : 's'));
+            } else {
+                // Smart parsing for TXT format
+                var parseResult = smartParse(cleanLines);
+                var data = parseResult.data;
+                
+                if (data.titles.length === 0) {
+                    showStatus('No slate titles detected', 'error');
+                    showParseInfo('Please include at least one slate title');
+                    return;
+                }
+                
+                parsedData = {
+                    type: 'smart',
+                    project: data.project,
+                    evs: data.evs,
+                    music: data.music,
+                    trt: data.trt,
+                    date: data.date,
+                    titles: data.titles
+                };
+                
+                showStatus('Smart parsed ' + data.titles.length + ' slate' + (data.titles.length === 1 ? '' : 's'), 'success');
+                showParseInfo('Detected: ' + parseResult.detected.join(' • '));
+            }
+            
+            setButtons(true, true, false);
+        };
+        
+        document.getElementById('buildBtn').onclick = function() {
+            if (!parsedData) {
+                showStatus('No data to build', 'error');
+                return;
+            }
+            
+            // Use TRT override if provided
+            var trtOverride = document.getElementById('trtValue').value;
+            if (trtOverride) {
+                parsedData.trt = trtOverride;
+            }
+            
+            showStatus('Ready for JSX bridge integration', 'info');
+            setButtons(true, true, true);
+        };
+        
+        document.getElementById('undoBtn').onclick = function() {
+            showStatus('Ready for JSX undo integration', 'info');
+            setButtons(true, true, false);
+        };
+        
+        // File import functionality
+        document.getElementById('importBtn').onclick = function() {
+            document.getElementById('fileInput').click();
+        };
+        
+        document.getElementById('fileInput').onchange = function(e) {
+            var file = e.target.files[0];
+            if (!file) return;
+            
+            var reader = new FileReader();
+            reader.onload = function(event) {
+                var content = event.target.result;
+                document.getElementById('inputData').value = content;
+                
+                var importStatus = document.getElementById('importStatus');
+                importStatus.textContent = 'Loaded: ' + file.name;
+                importStatus.style.color = '#00d084';
+                
+                // Auto-parse after import
+                setTimeout(function() {
+                    document.getElementById('parseBtn').click();
+                }, 100);
+            };
+            reader.readAsText(file);
+        };
+        
+        // Initialize
+        showStatus('Ready to parse slate data', 'info');
+    </script>
+</body>
+</html>
