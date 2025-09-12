@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+coverage/
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.temp
+
+# UXP specific
+.uxp/
+uxp_debug.log
+
+# CEP specific
+.debug
+debug.log
+
+# Extension packages
+*.zxp
+*.zip
+
+# Local environment
+.env
+.env.local

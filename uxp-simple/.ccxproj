@@ -1,0 +1,6 @@
+{
+  "manifestPath": "manifest.json",
+  "name": "Slate Builder UXP",
+  "id": "com.slate.builder.uxp",
+  "version": "1.0.0"
+}

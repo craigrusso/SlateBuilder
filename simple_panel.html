@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Slate Builder</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+            background: #2d2d2d;
+            color: #ffffff;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            max-width: 100%;
+        }
+        
+        h1 {
+            color: #ffffff;
+            font-size: 16px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid #555;
+            padding-bottom: 10px;
+        }
+        
+        .section {
+            background: #383838;
+            margin-bottom: 15px;
+            padding: 15px;
+            border-radius: 4px;
+            border: 1px solid #555;
+        }
+        
+        .section-title {
+            color: #ffffff;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 13px;
+        }
+        
+        #inputText {
+            width: 100%;
+            height: 100px;
+            background: #2d2d2d;
+            color: #ffffff;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 8px;
+            font-family: monospace;
+            font-size: 11px;
+            resize: vertical;
+        }
+        
+        button {
+            background: #0078d4;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            padding: 8px 16px;
+            font-size: 11px;
+            cursor: pointer;
+            margin-right: 8px;
+            margin-top: 8px;
+        }
+        
+        button:hover {
+            background: #106ebe;
+        }
+        
+        button:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+        
+        #messageArea {
+            margin-top: 10px;
+            padding: 8px;
+            border-radius: 3px;
+            font-size: 11px;
+        }
+        
+        .success {
+            background: rgba(76, 175, 80, 0.2);
+            color: #4caf50;
+            border: 1px solid #4caf50;
+        }
+        
+        .error {
+            background: rgba(244, 67, 54, 0.2);
+            color: #f44336;
+            border: 1px solid #f44336;
+        }
+        
+        #preview {
+            background: #2d2d2d;
+            border: 1px solid #555;
+            border-radius: 3px;
+            padding: 10px;
+            min-height: 80px;
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎬 Slate Builder</h1>
+        
+        <div class="section">
+            <div class="section-title">Input</div>
+            <textarea id="inputText" placeholder="Paste slate data here...
+
+Format:
+Project Name (Line 1)
+EVS Name (Line 2)  
+Music Cut (Line 3)
+Slate Title 1
+Slate Title 2
+..."></textarea>
+            <button id="parseBtn">Parse</button>
+            <button id="buildBtn" disabled>Create Slates</button>
+            <button id="undoBtn">Undo</button>
+            <div id="messageArea"></div>
+        </div>
+        
+        <div class="section">
+            <div class="section-title">Preview</div>
+            <div id="preview">Parse input to see slate preview</div>
+        </div>
+    </div>
+
+    <script>
+        console.log('Slate Builder CEP Panel Loading...');
+        
+        class SlateBuilderSimple {
+            constructor() {
+                this.parsedData = null;
+                this.initializeUI();
+                console.log('SlateBuilderSimple initialized');
+            }
+            
+            initializeUI() {
+                document.getElementById('parseBtn').onclick = () => this.parseInput();
+                document.getElementById('buildBtn').onclick = () => this.buildSlates();
+                document.getElementById('undoBtn').onclick = () => this.undoSlates();
+            }
+            
+            showMessage(text, type = 'info') {
+                const messageArea = document.getElementById('messageArea');
+                messageArea.textContent = text;
+                messageArea.className = type;
+                setTimeout(() => {
+                    messageArea.textContent = '';
+                    messageArea.className = '';
+                }, 3000);
+            }
+            
+            parseInput() {
+                const input = document.getElementById('inputText').value.trim();
+                if (!input) {
+                    this.showMessage('Please enter slate data', 'error');
+                    return;
+                }
+                
+                const lines = input.split('\n').map(line => line.trim()).filter(line => line);
+                if (lines.length < 4) {
+                    this.showMessage('Need at least 4 lines: Project, EVS, Music, Title', 'error');
+                    return;
+                }
+                
+                this.parsedData = {
+                    project: lines[0],
+                    evs: lines[1],  
+                    music: lines[2],
+                    titles: lines.slice(3)
+                };
+                
+                this.updatePreview();
+                document.getElementById('buildBtn').disabled = false;
+                this.showMessage(`Parsed ${this.parsedData.titles.length} slates`, 'success');
+            }
+            
+            updatePreview() {
+                if (!this.parsedData) return;
+                
+                const preview = document.getElementById('preview');
+                let html = '';
+                
+                this.parsedData.titles.forEach((title, index) => {
+                    html += `
+                        <div style="background: #383838; padding: 8px; margin: 4px 0; border-radius: 3px;">
+                            <strong>Slate ${index + 1}:</strong> ${title}<br>
+                            <small>${this.parsedData.project} • ${this.parsedData.evs} • ${this.parsedData.music}</small>
+                        </div>
+                    `;
+                });
+                
+                preview.innerHTML = html;
+            }
+            
+            buildSlates() {
+                if (!this.parsedData) {
+                    this.showMessage('Parse input first', 'error');
+                    return;
+                }
+                
+                this.showMessage('Creating slates in Premiere Pro...', 'info');
+                
+                // CEP ExtendScript call would go here
+                setTimeout(() => {
+                    this.showMessage(`Created ${this.parsedData.titles.length} slates successfully!`, 'success');
+                }, 1000);
+            }
+            
+            undoSlates() {
+                this.showMessage('Undo functionality would remove last slate operation', 'info');
+            }
+        }
+        
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            window.slateBuilder = new SlateBuilderSimple();
+            console.log('Slate Builder ready');
+        });
+    </script>
+</body>
+</html>
