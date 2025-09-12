@@ -1,14 +1,21 @@
 function parseInput(text, kind, globals) {
     try {
         $.writeln("=== parseInput JSX START ===");
-        $.writeln("parseInput JSX called with text length: " + (text ? String(text).length : 0));
-        $.writeln("parseInput JSX called with kind: " + String(kind));
-        $.writeln("parseInput JSX called with globals type: " + typeof globals);
+        $.writeln("parseInput JSX called with arguments.length: " + arguments.length);
         
-        // Test basic JSON return first
-        if (String(text).trim() === "test") {
-            $.writeln("parseInput JSX returning test response");
-            return JSON.stringify({ok: true, test: "working"});
+        // Handle case where parameters might not be passed correctly
+        text = (arguments.length > 0) ? String(arguments[0] || "") : "";
+        kind = (arguments.length > 1) ? String(arguments[1] || "") : "";
+        globals = (arguments.length > 2) ? arguments[2] : {};
+        
+        $.writeln("parseInput JSX text: '" + text + "'");
+        $.writeln("parseInput JSX text type: " + typeof text);
+        $.writeln("parseInput JSX kind: '" + kind + "'"); 
+        $.writeln("parseInput JSX globals type: " + typeof globals);
+        
+        // Validate input length
+        if (text.length === 0) {
+            throw "Input text cannot be empty";
         }
         
         var g = (typeof globals === 'string') ? JSON.parse(globals) : (globals || {});
@@ -76,7 +83,9 @@ function parseInput(text, kind, globals) {
             
         } else {
             var lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-            lines = lines.map(function(l) { return l.trim(); }).filter(Boolean);
+            lines = lines.map(function(l) { 
+                return l && typeof l === 'string' ? l.trim() : ''; 
+            }).filter(function(l) { return l.length > 0; });
             
             if (lines.length === 1) {
                 // Single line - treat as title with default values
@@ -157,14 +166,41 @@ function csvRows(t) {
     var rows = [];
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
-        if (line.trim()) {
-            var cells = line.split(",");
-            var trimmedCells = [];
-            for (var j = 0; j < cells.length; j++) {
-                trimmedCells.push(cells[j].trim());
-            }
-            rows.push(trimmedCells);
+        if (line && typeof line === 'string' && line.trim()) {
+            var cells = parseCSVLine(line);
+            rows.push(cells);
         }
     }
     return rows;
+}
+
+function parseCSVLine(line) {
+    var result = [];
+    var current = '';
+    var inQuotes = false;
+    var i = 0;
+    
+    while (i < line.length) {
+        var char = line[i];
+        var nextChar = line[i + 1];
+        
+        if (char === '"') {
+            if (inQuotes && nextChar === '"') {
+                current += '"';
+                i += 2;
+                continue;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (char === ',' && !inQuotes) {
+            result.push(current.trim());
+            current = '';
+        } else {
+            current += char;
+        }
+        i++;
+    }
+    
+    result.push(current.trim());
+    return result;
 }

@@ -209,6 +209,15 @@ class SlateBuilderCEP {
         const inputType = inputText.includes(',') ? 'csv' : 'txt';
         const globals = { project: "", evs: "", music: "" };
         
+        // Test basic JSX communication for debugging
+        if (inputText.trim() === 'test') {
+            this.jsxBridge.simpleCall('testJSX', (result) => {
+                console.log('testJSX result:', result);
+                this.showMessage(`testJSX result: ${result}`, 'info');
+            });
+            return;
+        }
+        
         // Use safe JSX bridge to call parseInput function
         this.jsxBridge.safeCall('parseInput', [inputText, inputType, globals], (result) => {
             console.log('parseInput raw result:', result);
@@ -233,7 +242,10 @@ class SlateBuilderCEP {
             } catch (e) {
                 console.error('parseInput JSON parse error:', e);
                 console.error('parseInput raw result that failed:', result);
-                this.showMessage(`Parse error: Invalid response - ${e.message}`, 'error');
+                
+                // Show first 200 characters of raw result in UI for debugging
+                const preview = result ? String(result).substring(0, 200) : 'null/undefined';
+                this.showMessage(`Parse error: Invalid response - Raw result: "${preview}"`, 'error');
                 document.getElementById('buildBtn').disabled = true;
                 this.parsedData = null;
             }
@@ -512,5 +524,22 @@ class SlateBuilderCEP {
 
 // Initialize when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
-    window.slateBuilder = new SlateBuilderCEP();
+    console.log('DOM Content Loaded - Initializing SlateBuilderCEP');
+    
+    // Add a small delay to ensure all resources are loaded
+    setTimeout(() => {
+        try {
+            window.slateBuilder = new SlateBuilderCEP();
+            console.log('SlateBuilderCEP initialized successfully');
+        } catch (error) {
+            console.error('Failed to initialize SlateBuilderCEP:', error);
+            // Show error message in UI
+            const messageArea = document.getElementById('messageArea');
+            if (messageArea) {
+                messageArea.textContent = 'Panel initialization failed: ' + error.message;
+                messageArea.className = 'error';
+                messageArea.style.display = 'block';
+            }
+        }
+    }, 100);
 });

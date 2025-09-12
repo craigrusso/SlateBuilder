@@ -36,20 +36,38 @@ class JSXBridge {
         
         // Debug logging
         console.log(`JSXBridge executing: ${functionName}`);
-        console.log(`Script: ${script}`);
+        console.log(`JSXBridge params:`, params);
+        console.log(`JSXBridge script to execute:`, script);
         
-        // Execute script
+        // Execute script with error handling
         this.cs.evalScript(script, (result) => {
             console.log(`JSXBridge result: ${result}`);
             
-            // Clean up global variables
-            const cleanupScript = globalVars.map(({varName}) => 
-                `delete $.global.${varName};`
-            ).join('\n');
-            this.cs.evalScript(cleanupScript);
+            // Check for EvalScript errors
+            if (result === "EvalScript error." || result === "undefined" || !result) {
+                console.error('JSXBridge: EvalScript error - function may not exist');
+                if (callback) {
+                    callback(JSON.stringify({ok: false, error: "Function not found or EvalScript error"}));
+                }
+                return;
+            }
+            
+            // Clean up global variables with error handling
+            try {
+                const cleanupScript = globalVars.map(({varName}) => 
+                    `delete $.global.${varName};`
+                ).join('\n');
+                this.cs.evalScript(cleanupScript);
+            } catch (cleanupError) {
+                console.warn('JSXBridge cleanup failed:', cleanupError);
+            }
             
             if (callback) {
-                callback(result);
+                try {
+                    callback(result);
+                } catch (callbackError) {
+                    console.error('JSXBridge callback error:', callbackError);
+                }
             }
         });
     }
