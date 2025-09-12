@@ -19,9 +19,9 @@ function parseInput(text, kind, globals) {
         }
         
         var g = (typeof globals === 'string') ? JSON.parse(globals) : (globals || {});
-        var project = (g.project || "").trim();
-        var evs = (g.evs || "").trim(); 
-        var music = (g.music || "").trim();
+        var project = String(g.project || "").trim();
+        var evs = String(g.evs || "").trim(); 
+        var music = String(g.music || "").trim();
 
         if ((kind || "").toLowerCase() === "csv") {
             $.writeln("parseInput: About to call csvRows");
@@ -193,7 +193,7 @@ function parseCSVLine(line) {
                 inQuotes = !inQuotes;
             }
         } else if (char === ',' && !inQuotes) {
-            result.push(current.trim());
+            result.push(String(current || "").trim());
             current = '';
         } else {
             current += char;
@@ -201,6 +201,6 @@ function parseCSVLine(line) {
         i++;
     }
     
-    result.push(current.trim());
+    result.push(String(current || "").trim());
     return result;
 }

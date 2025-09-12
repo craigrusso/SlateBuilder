@@ -98,7 +98,7 @@ function parseInput(text, kind, globals) {
             music = lines[2];
             
             for (var i = 3; i < lines.length; i++) {
-                if (lines[i].trim()) {
+                if (lines[i] && typeof lines[i] === 'string' && lines[i].trim()) {
                     items.push({
                         title: lines[i],
                         project: project,
