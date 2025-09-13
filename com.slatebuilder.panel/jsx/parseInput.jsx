@@ -35,7 +35,7 @@ function parseInput(text, kind, globals) {
             }
             if (!rows.length) throw "Empty CSV";
             
-            var hdr = rows[0].map(function(h) { return h.toUpperCase(); });
+            var hdr = rows[0].map(function(h) { return String(h || "").toUpperCase(); });
             var idx = {
                 DATE: hdr.indexOf("DATE"), 
                 DESC: hdr.indexOf("DESCRIPTION"), 
@@ -84,7 +84,7 @@ function parseInput(text, kind, globals) {
         } else {
             var lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
             lines = lines.map(function(l) { 
-                return l && typeof l === 'string' ? l.trim() : ''; 
+                return String(l || "").trim(); 
             }).filter(function(l) { return l.length > 0; });
             
             if (lines.length === 1) {
@@ -166,7 +166,7 @@ function csvRows(t) {
     var rows = [];
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
-        if (line && typeof line === 'string' && line.trim()) {
+        if (line && String(line || "").trim()) {
             var cells = parseCSVLine(line);
             rows.push(cells);
         }

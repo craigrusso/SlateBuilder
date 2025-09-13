@@ -24,14 +24,7 @@
             <DispatchInfo>
                 <Resources>
                     <MainPath>./panel.html</MainPath>
-                    <ScriptPath>./jsx/test.jsx</ScriptPath>
-                    <ScriptPath>./jsx/utils.jsx</ScriptPath>
                     <ScriptPath>./jsx/parseInput.jsx</ScriptPath>
-                    <ScriptPath>./jsx/parseInputSimple.jsx</ScriptPath>
-                    <ScriptPath>./jsx/buildSlates.jsx</ScriptPath>
-                    <ScriptPath>./jsx/logoUtils.jsx</ScriptPath>
-                    <ScriptPath>./jsx/mogrtAnalyzer.jsx</ScriptPath>
-                    <ScriptPath>./jsx/extractMogrtLogo.jsx</ScriptPath>
                     <CEFCommandLine>
                         <Parameter>--enable-nodejs</Parameter>
                         <Parameter>--mixed-context</Parameter>

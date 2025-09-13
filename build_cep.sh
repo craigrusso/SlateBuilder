@@ -1,0 +1,74 @@
+#!/bin/bash
+
+# Build script for CEP Extension
+# Syncs source files to dist folder for testing
+
+set -e  # Exit on any error
+
+echo "🔨 Building CEP Extension..."
+
+# Create dist directory structure if it doesn't exist
+mkdir -p dist/com.slatebuilder.panel/jsx
+mkdir -p dist/com.slatebuilder.panel/js
+mkdir -p dist/com.slatebuilder.panel/lib
+mkdir -p dist/com.slatebuilder.panel/CSXS
+
+# Copy main files
+echo "📋 Copying main files..."
+cp com.slatebuilder.panel/panel.html dist/com.slatebuilder.panel/
+cp com.slatebuilder.panel/panel.js dist/com.slatebuilder.panel/
+
+# Copy JSX files
+echo "📋 Copying JSX files..."
+cp com.slatebuilder.panel/jsx/*.jsx dist/com.slatebuilder.panel/jsx/
+
+# Copy JS files  
+echo "📋 Copying JS files..."
+cp com.slatebuilder.panel/js/*.js dist/com.slatebuilder.panel/js/
+
+# Copy manifest
+echo "📋 Copying manifest..."
+cp com.slatebuilder.panel/CSXS/manifest.xml dist/com.slatebuilder.panel/CSXS/
+
+# Copy test data files if they exist
+if [ -f dist/com.slatebuilder.panel/test_data.csv ]; then
+    echo "✅ Test data already exists"
+else 
+    echo "📋 Creating test data..."
+    cat > dist/com.slatebuilder.panel/test_data.csv << 'EOF'
+DATE,MATCHUP,DESCRIPTION,EVS,MUSIC
+9/12/2025,Team A vs Team B,Opening Segment,EVS1,MusicTrack1
+9/13/2025,Team E vs Team F,Closing Segment,EVS3,MusicTrack3
+9/14/2025,Team G vs Team H,Middle Segment,EVS2,MusicTrack2
+EOF
+fi
+
+# Verify critical files exist
+echo "🔍 Verifying build..."
+critical_files=(
+    "dist/com.slatebuilder.panel/panel.html"
+    "dist/com.slatebuilder.panel/panel.js"
+    "dist/com.slatebuilder.panel/jsx/parseInput.jsx"
+    "dist/com.slatebuilder.panel/jsx/utils.jsx"
+    "dist/com.slatebuilder.panel/js/JSXBridge.js"
+    "dist/com.slatebuilder.panel/CSXS/manifest.xml"
+)
+
+for file in "${critical_files[@]}"; do
+    if [ -f "$file" ]; then
+        echo "✅ $file"
+    else
+        echo "❌ Missing: $file"
+        exit 1
+    fi
+done
+
+echo "✅ CEP Extension build complete!"
+echo "📁 Extension location: $(pwd)/dist/com.slatebuilder.panel"
+echo ""
+echo "Next steps:"
+echo "1. Load extension in Premiere Pro from the dist folder"
+echo "2. Open the extension panel"
+echo "3. Test the Parse Data button"
+echo ""
+echo "For debugging, open: $(pwd)/test_parser.html"

@@ -578,9 +578,18 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
         </div>
     </div>
 
+    <!-- Fix CEP module loading conflicts (nodejs enabled causes issues) -->
+    <script>if (typeof module === 'object') {window.module = module; module = undefined;}</script>
+    <script>if (typeof exports === 'object') {window.exports = exports; exports = undefined;}</script>
+    
+    <!-- Extension scripts -->
     <script src="lib/CSInterface.js"></script>
     <script src="js/JSXBridge.js"></script>
     <script src="js/TestRunner.js"></script>
     <script src="panel.js"></script>
+    
+    <!-- Restore modules after loading -->
+    <script>if (window.module) module = window.module;</script>
+    <script>if (window.exports) exports = window.exports;</script>
 </body>
 </html>
