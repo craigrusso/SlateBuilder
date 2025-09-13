@@ -8,6 +8,7 @@ class SlateBuilderCEP {
         this.jsxBridge = new JSXBridge(this.cs);
         this.testRunner = new TestRunner(this.jsxBridge);
         this.jsxReady = false;
+        this.currentSlateIndex = 0; // Current preview slate index
         
         // Initialize extension
         this.initializeExtension();
@@ -560,29 +561,29 @@ function testJSX() {
                 return;
             }
 
-            // Convert to CEP format
+            // Convert to CEP format - NO DEFAULT VALUES, use blanks
             this.parsedData = {
-                project: parsed.project || 'Project Name',
-                evs: parsed.evs || 'EVS Name',
-                music: parsed.music || 'Music Cut',
+                project: parsed.project || '',
+                evs: parsed.evs || '',
+                music: parsed.music || '',
                 type: isCSV ? 'csv' : 'smart',
                 items: parsed.titles.map((titleObj, index) => {
                     // Handle both old string format and new object format
                     if (typeof titleObj === 'string') {
                         return {
                             title: titleObj,
-                            evs: parsed.evs || 'EVS Name',
-                            music: parsed.music || 'Music Cut', 
-                            date: null,
-                            project: parsed.project || 'Project Name'
+                            evs: parsed.evs || '',
+                            music: parsed.music || '', 
+                            date: '',
+                            project: parsed.project || ''
                         };
                     } else {
                         return {
                             title: titleObj.title,
-                            evs: titleObj.evs || parsed.evs || 'EVS Name',
-                            music: titleObj.music || parsed.music || 'Music Cut',
-                            date: titleObj.date || null,
-                            project: parsed.project || 'Project Name'
+                            evs: titleObj.evs || parsed.evs || '',
+                            music: titleObj.music || parsed.music || '',
+                            date: titleObj.date || '',
+                            project: parsed.project || ''
                         };
                     }
                 })
@@ -591,6 +592,7 @@ function testJSX() {
             const itemCount = this.parsedData.items.length;
             this.showMessage(`Parsed ${itemCount} slates successfully (${isCSV ? 'CSV' : 'TXT'})`, 'success');
             document.getElementById('buildBtn').disabled = false;
+            this.resetSlateIndex(); // Reset to first slate
             this.updatePreview();
 
         } catch (error) {
@@ -645,12 +647,21 @@ function testJSX() {
         const titles = [];
         dataLines.forEach((row, index) => {
             const desc = headerIndexes.DESC >= 0 ? (row[headerIndexes.DESC] || '') : (row[0] || '');
+            const date = headerIndexes.DATE >= 0 ? (row[headerIndexes.DATE] || '') : '';
+            const evs = headerIndexes.EVS >= 0 ? (row[headerIndexes.EVS] || '') : '';
+            const music = headerIndexes.MUSIC >= 0 ? (row[headerIndexes.MUSIC] || '') : '';
+            
+            // Skip placeholder rows
+            if (this.isPlaceholderRow(desc, date, evs)) {
+                return; // Skip this row
+            }
+            
             if (desc.trim()) {
                 titles.push({
                     title: desc.trim(),
-                    date: headerIndexes.DATE >= 0 ? (row[headerIndexes.DATE] || '') : '',
-                    evs: headerIndexes.EVS >= 0 ? (row[headerIndexes.EVS] || '') : '',
-                    music: headerIndexes.MUSIC >= 0 ? (row[headerIndexes.MUSIC] || '') : ''
+                    date: date.trim(),
+                    evs: evs.trim(),
+                    music: music.trim()
                 });
             }
         });
@@ -772,6 +783,33 @@ function testJSX() {
         return content;
     }
     
+    // Check if row is a placeholder that should be skipped
+    isPlaceholderRow(description, date, evs) {
+        // Skip rows with placeholder dates like "x/xx/xxxx" 
+        if (date && (date.includes('x/xx/xxxx') || date.includes('xx/xx/xx'))) {
+            return true;
+        }
+        
+        // Skip rows with placeholder descriptions
+        if (description && (
+            description.toUpperCase() === 'DESCRIPTION' ||
+            description.toUpperCase() === 'PLACEHOLDER' ||
+            description.trim() === ''
+        )) {
+            return true;
+        }
+        
+        // Skip rows with placeholder EVS names
+        if (evs && (
+            evs.toUpperCase() === 'EVS_NAME' ||
+            evs.toUpperCase() === 'EVS NAME'
+        )) {
+            return true;
+        }
+        
+        return false;
+    }
+    
     buildSlates() {
         if (!this.parsedData) {
             this.showMessage('No parsed data available', 'error');
@@ -792,19 +830,88 @@ function testJSX() {
             dateColor: document.getElementById('dateColor').value
         };
         
-        // Show success message since parsing is now working perfectly
-        console.log('=== PARSED DATA READY FOR BUILD ===');
-        console.log('Project:', this.parsedData.project);
-        console.log('EVS:', this.parsedData.evs);  
-        console.log('Music:', this.parsedData.music);
-        console.log('Items:', this.parsedData.items.length);
-        console.log('Sample item:', this.parsedData.items[0]);
+        this.showMessage('Building slates in Premiere Pro timeline...', 'info');
+        document.getElementById('buildBtn').disabled = true;
         
-        this.showMessage(`🎉 SUCCESS! Parsed ${this.parsedData.items.length} slates correctly. Build Slates functionality will be implemented next.`, 'success');
-        document.getElementById('buildBtn').disabled = false;
+        // Build each slate directly via CSInterface 
+        this.buildSlatesDirectly()
+            .then((result) => {
+                this.showMessage(`✅ Successfully created ${result.slatesBuilt} slates in timeline!`, 'success');
+                document.getElementById('buildBtn').disabled = false;
+            })
+            .catch((error) => {
+                console.error('Build error:', error);
+                this.showMessage(`❌ Build failed: ${error.message}`, 'error');
+                document.getElementById('buildBtn').disabled = false;
+            });
+    }
+    
+    async buildSlatesDirectly() {
+        return new Promise((resolve, reject) => {
+            if (!this.parsedData || !this.parsedData.items.length) {
+                reject(new Error('No parsed data available'));
+                return;
+            }
+            
+            // Simple inline ExtendScript - no external dependencies
+            const slateItemsJson = JSON.stringify(this.parsedData.items);
+            const buildScript = `
+(function() {
+    try {
+        app.beginUndoGroup("Build Slates");
         
-        // TODO: Implement buildSlates without JSX dependency
-        // This will need to create timeline markers and elements via direct CSInterface calls
+        var sequence = app.project.activeSequence;
+        if (!sequence) {
+            throw new Error("Please create or open a sequence first");
+        }
+        
+        var slateItems = ${slateItemsJson};
+        var builtCount = 0;
+        var currentTimeTicks = 0;
+        var ticksPerSecond = 254016000000;
+        var slateDuration = 5 * ticksPerSecond; // 5 seconds
+        var blackDuration = 5 * ticksPerSecond; // 5 seconds
+        
+        for (var i = 0; i < slateItems.length; i++) {
+            var item = slateItems[i];
+            var markerName = "SLATE_" + (i + 1) + ": " + item.title.substring(0, 30);
+            var markerComment = "EVS: " + (item.evs || "N/A") + ", Music: " + (item.music || "N/A");
+            
+            if (sequence.markers) {
+                var marker = sequence.markers.createMarker(currentTimeTicks);
+                if (marker) {
+                    marker.name = markerName;
+                    marker.comments = markerComment;
+                }
+            }
+            
+            currentTimeTicks += slateDuration + blackDuration;
+            builtCount++;
+        }
+        
+        app.endUndoGroup();
+        return JSON.stringify({success: true, slatesBuilt: builtCount});
+        
+    } catch (error) {
+        try { app.endUndoGroup(); } catch(e) {}
+        return JSON.stringify({success: false, error: error.toString()});
+    }
+})();
+            `;
+            
+            this.cs.evalScript(buildScript, (result) => {
+                try {
+                    const response = JSON.parse(result);
+                    if (response.success) {
+                        resolve({ slatesBuilt: response.slatesBuilt });
+                    } else {
+                        reject(new Error(response.error));
+                    }
+                } catch (e) {
+                    reject(new Error(`Invalid response: ${result}`));
+                }
+            });
+        });
     }
     
     loadLogo() {
@@ -1016,12 +1123,61 @@ function testJSX() {
         
         // Update preview with current parsed data if available
         if (this.parsedData && this.parsedData.items && this.parsedData.items.length > 0) {
-            const firstItem = this.parsedData.items[0];
-            if (previewTitle) previewTitle.textContent = firstItem.title || 'PROJECT NAME';
-            if (previewEvs) previewEvs.textContent = firstItem.evs || 'EVS NAME';
-            if (previewMusic) previewMusic.textContent = `MUSIC: ${firstItem.music || 'MUSIC CUT'}`;
-            if (previewDate) previewDate.textContent = firstItem.date || new Date().toLocaleDateString();
+            // Show navigation controls
+            const previewNav = document.getElementById('previewNav');
+            const slateCounter = document.getElementById('slateCounter');
+            const prevBtn = document.getElementById('prevBtn');
+            const nextBtn = document.getElementById('nextBtn');
+            
+            if (previewNav) previewNav.style.display = 'block';
+            
+            // Update counter
+            const totalSlates = this.parsedData.items.length;
+            if (slateCounter) slateCounter.textContent = `${this.currentSlateIndex + 1} / ${totalSlates}`;
+            
+            // Enable/disable buttons
+            if (prevBtn) prevBtn.disabled = this.currentSlateIndex === 0;
+            if (nextBtn) nextBtn.disabled = this.currentSlateIndex >= totalSlates - 1;
+            
+            // Show current slate
+            const currentItem = this.parsedData.items[this.currentSlateIndex];
+            if (previewTitle) previewTitle.textContent = currentItem.title || 'PROJECT NAME';
+            if (previewEvs) previewEvs.textContent = currentItem.evs || ''; // Show blank if no EVS
+            if (previewMusic) {
+                // Only show "MUSIC: " prefix if there's actually music data
+                if (currentItem.music && currentItem.music.trim()) {
+                    previewMusic.textContent = `MUSIC: ${currentItem.music}`;
+                } else {
+                    previewMusic.textContent = ''; // Show blank if no music
+                }
+            }
+            if (previewDate) previewDate.textContent = currentItem.date || ''; // Show blank if no date
+            if (previewTrt) previewTrt.textContent = ''; // Always blank - no default TRT
+        } else {
+            // Hide navigation if no data
+            const previewNav = document.getElementById('previewNav');
+            if (previewNav) previewNav.style.display = 'none';
         }
+    }
+    
+    // Navigation methods for preview
+    nextSlate() {
+        if (this.parsedData && this.parsedData.items && this.currentSlateIndex < this.parsedData.items.length - 1) {
+            this.currentSlateIndex++;
+            this.updatePreview();
+        }
+    }
+    
+    prevSlate() {
+        if (this.parsedData && this.parsedData.items && this.currentSlateIndex > 0) {
+            this.currentSlateIndex--;
+            this.updatePreview();
+        }
+    }
+    
+    // Reset slate index when new data is parsed
+    resetSlateIndex() {
+        this.currentSlateIndex = 0;
     }
     
     /**

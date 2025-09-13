@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CEP Parser Test</title>
+    <style>
+        body {
+            font-family: monospace;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #fff;
+        }
+        .test-area {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+        button {
+            background: #007acc;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .result {
+            background: #333;
+            padding: 10px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+    </style>
+</head>
+<body>
+    <h2>CEP Extension Parser Test</h2>
+    
+    <div class="test-area">
+        <h3>Test Data:</h3>
+        <textarea id="testData" style="width: 100%; height: 100px; background: #1a1a1a; color: white; border: 1px solid #555;">DATE,MATCHUP,DESCRIPTION,EVS,MUSIC
+9/12/2025,Team A vs Team B,Opening Segment,EVS1,MusicTrack1
+9/13/2025,Team E vs Team F,Closing Segment,EVS3,MusicTrack3</textarea>
+        <br><br>
+        <button onclick="testParser()">Test Parser</button>
+        <button onclick="testJSXConnection()">Test JSX Connection</button>
+        <button onclick="testSimpleFunction()">Test Simple Function</button>
+    </div>
+    
+    <div class="test-area">
+        <h3>Results:</h3>
+        <div id="results" class="result">Ready to test...</div>
+    </div>
+
+    <!-- Load CEP Interface -->
+    <script>
+        // Mock CSInterface if not in CEP environment
+        if (typeof CSInterface === 'undefined') {
+            class MockCSInterface {
+                evalScript(script, callback) {
+                    setTimeout(() => {
+                        callback("Mock result: " + script.substring(0, 100));
+                    }, 100);
+                }
+            }
+            window.CSInterface = MockCSInterface;
+        }
+    </script>
+    
+    <script src="dist/com.slatebuilder.panel/lib/CSInterface.js"></script>
+    <script src="dist/com.slatebuilder.panel/js/JSXBridge.js"></script>
+    
+    <script>
+        const cs = new CSInterface();
+        const jsxBridge = new JSXBridge(cs);
+        
+        function log(message, type = 'info') {
+            const results = document.getElementById('results');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type === 'error' ? 'error' : (type === 'success' ? 'success' : '');
+            results.innerHTML += `[${timestamp}] <span class="${className}">${message}</span>\n`;
+            console.log(message);
+        }
+        
+        function testJSXConnection() {
+            log("Testing basic JSX connection...", 'info');
+            
+            // First try to load the JSX files
+            const jsxFiles = [
+                'jsx/utils.jsx',
+                'jsx/parseInput.jsx',
+                'jsx/buildSlates.jsx',
+                'jsx/ppro.jsx',
+                'jsx/test.jsx'
+            ];
+            
+            jsxFiles.forEach(file => {
+                cs.evalScript(`$.evalFile('${file}')`, (result) => {
+                    if (result === "EvalScript error.") {
+                        log(`❌ Failed to load ${file}`, 'error');
+                    } else {
+                        log(`✅ Loaded ${file}`, 'success');
+                    }
+                });
+            });
+            
+            // Test basic JSX function
+            setTimeout(() => {
+                jsxBridge.simpleCall('testJSX', (result) => {
+                    log(`testJSX result: ${result}`, result.includes('error') ? 'error' : 'success');
+                });
+            }, 1000);
+        }
+        
+        function testSimpleFunction() {
+            log("Testing simple global variable function...", 'info');
+            
+            // Test with direct eval
+            cs.evalScript('JSON.stringify({test: "direct", time: new Date().toISOString()})', (result) => {
+                log(`Direct eval result: ${result}`, 'success');
+            });
+            
+            // Test function that should exist
+            setTimeout(() => {
+                cs.evalScript('testJSX()', (result) => {
+                    log(`Direct testJSX result: ${result}`, result.includes('error') ? 'error' : 'success');
+                });
+            }, 500);
+        }
+        
+        function testParser() {
+            log("Testing parseInput function...", 'info');
+            
+            const testData = document.getElementById('testData').value;
+            const inputType = 'csv';
+            const globals = { project: "", evs: "", music: "" };
+            
+            log(`Input data: ${testData.substring(0, 100)}...`, 'info');
+            
+            // Test with safe call
+            jsxBridge.safeCall('parseInput', [testData, inputType, globals], (result) => {
+                log(`parseInput safeCall result: ${result}`, 'info');
+                
+                try {
+                    const response = JSON.parse(result);
+                    if (response.ok) {
+                        log(`✅ Parsing successful! Found ${response.data.items ? response.data.items.length : 0} items`, 'success');
+                        log(`Sample item: ${JSON.stringify(response.data.items[0], null, 2)}`, 'info');
+                    } else {
+                        log(`❌ Parsing failed: ${response.error}`, 'error');
+                    }
+                } catch (e) {
+                    log(`❌ JSON parse error: ${e.message}`, 'error');
+                    log(`Raw result: ${result}`, 'error');
+                }
+            });
+        }
+        
+        // Initialize
+        log("CEP Parser Test initialized", 'info');
+        log("Click 'Test JSX Connection' first to load JSX files", 'info');
+    </script>
+</body>
+</html>

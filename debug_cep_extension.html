@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CEP Extension Debugger</title>
+    <style>
+        body { 
+            font-family: monospace; 
+            background: #1a1a1a; 
+            color: #fff; 
+            padding: 20px;
+        }
+        .debug-section {
+            background: #2a2a2a;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        button {
+            background: #007acc;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        .result {
+            background: #333;
+            padding: 10px;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow: auto;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+    </style>
+</head>
+<body>
+    <h2>CEP Extension Debugger</h2>
+    <p>This will help us debug the CEP extension directly by accessing the same APIs.</p>
+    
+    <div class="debug-section">
+        <h3>1. Test CSInterface Connection</h3>
+        <button onclick="testCSInterface()">Test CSInterface</button>
+        <div id="csResult" class="result">Click test to check CSInterface...</div>
+    </div>
+    
+    <div class="debug-section">
+        <h3>2. Test ExtendScript Basic Functions</h3>
+        <button onclick="testExtendScript()">Test Basic ExtendScript</button>
+        <div id="esResult" class="result">Click test to check ExtendScript...</div>
+    </div>
+    
+    <div class="debug-section">
+        <h3>3. Test Direct Function Injection</h3>
+        <button onclick="testDirectInjection()">Inject parseInput Function</button>
+        <div id="injectResult" class="result">Click test to inject parseInput...</div>
+    </div>
+    
+    <div class="debug-section">
+        <h3>4. Test parseInput Function</h3>
+        <textarea id="testCSV" style="width: 100%; height: 80px; background: #1a1a1a; color: white;">DATE,MATCHUP,DESCRIPTION,EVS,MUSIC
+8/7/2025,TEAM-TEAM,TEST DESCRIPTION,TEST_EVS,TEST_MUSIC</textarea>
+        <button onclick="testParseInput()">Test parseInput</button>
+        <div id="parseResult" class="result">Enter CSV data above and test...</div>
+    </div>
+
+    <script>
+        // Mock CSInterface if we're not in CEP
+        if (typeof CSInterface === 'undefined') {
+            // Create a simple mock for testing
+            console.log('Creating mock CSInterface for testing...');
+            window.CSInterface = class {
+                evalScript(script, callback) {
+                    console.log('Mock evalScript called with:', script.substring(0, 100) + '...');
+                    setTimeout(() => {
+                        if (script.includes('parseInput')) {
+                            callback('{"ok":true,"data":{"items":[{"title":"Mock Result"}]}}');
+                        } else if (script.includes('typeof')) {
+                            callback('function');
+                        } else {
+                            callback('Mock success');
+                        }
+                    }, 100);
+                }
+                
+                getSystemPath() {
+                    return '/mock/path';
+                }
+            };
+        }
+
+        const cs = typeof CSInterface !== 'undefined' ? new CSInterface() : null;
+
+        function log(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type === 'error' ? 'error' : (type === 'success' ? 'success' : '');
+            element.innerHTML += `[${timestamp}] <span class="${className}">${message}</span>\n`;
+            console.log(message);
+        }
+
+        function testCSInterface() {
+            const result = document.getElementById('csResult');
+            result.innerHTML = 'Testing CSInterface...\n';
+            
+            if (!cs) {
+                log('csResult', '❌ CSInterface not available - not running in CEP environment', 'error');
+                return;
+            }
+
+            log('csResult', '✅ CSInterface available', 'success');
+            
+            // Test basic ExtendScript
+            cs.evalScript('1 + 1', (result) => {
+                log('csResult', `Basic math test: ${result}`, result === '2' ? 'success' : 'error');
+            });
+
+            // Test system path
+            try {
+                const path = cs.getSystemPath(cs.SystemPath?.EXTENSION || 'extension');
+                log('csResult', `System path: ${path}`, 'info');
+            } catch (e) {
+                log('csResult', `System path error: ${e.message}`, 'error');
+            }
+        }
+
+        function testExtendScript() {
+            const result = document.getElementById('esResult');
+            result.innerHTML = 'Testing ExtendScript...\n';
+            
+            if (!cs) {
+                log('esResult', '❌ CSInterface not available', 'error');
+                return;
+            }
+
+            // Test various ExtendScript features
+            const tests = [
+                ['JSON.stringify({test: "hello"})', 'JSON support'],
+                ['$.writeln("test"); "writeln works"', '$.writeln function'],
+                ['typeof $', '$ object'],
+                ['typeof app', 'app object'],
+            ];
+
+            tests.forEach(([script, description]) => {
+                cs.evalScript(script, (result) => {
+                    log('esResult', `${description}: ${result}`, result.includes('Error') ? 'error' : 'success');
+                });
+            });
+        }
+
+        function testDirectInjection() {
+            const result = document.getElementById('injectResult');
+            result.innerHTML = 'Injecting parseInput function...\n';
+            
+            if (!cs) {
+                log('injectResult', '❌ CSInterface not available', 'error');
+                return;
+            }
+
+            const parseInputCode = `
+function parseInput(text, kind, globals) {
+    try {
+        $.writeln("=== parseInput DIRECT INJECTION START ===");
+        text = String(text || "");
+        kind = String(kind || "");
+        globals = globals || {};
+        
+        if (text.length === 0) {
+            throw "Input text cannot be empty";
+        }
+        
+        if ((kind || "").toLowerCase() === "csv") {
+            var lines = text.replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n").split("\\n");
+            var rows = [];
+            for (var i = 0; i < lines.length; i++) {
+                var line = String(lines[i] || "").trim();
+                if (line) {
+                    var cells = line.split(",");
+                    rows.push(cells);
+                }
+            }
+            
+            if (rows.length < 2) throw "Need header and data rows";
+            
+            var items = [];
+            for (var i = 1; i < rows.length; i++) {
+                var r = rows[i];
+                items.push({ 
+                    project: "Direct Injection Test", 
+                    title: r[2] || r[0] || "Unknown", 
+                    evs: r[3] || "TEST_EVS", 
+                    music: r[4] || "TEST_MUSIC", 
+                    date: r[0] || null
+                });
+            }
+            
+            return JSON.stringify({
+                ok: true, 
+                data: { 
+                    project: "Direct Injection Test", 
+                    evs: "TEST_EVS", 
+                    music: "TEST_MUSIC", 
+                    items: items
+                }
+            });
+        } else {
+            return JSON.stringify({ok: false, error: "Only CSV supported in test"}); 
+        }
+    } catch(e) { 
+        return JSON.stringify({ok: false, error: String(e)}); 
+    }
+}
+
+"parseInput function injected successfully";
+            `;
+
+            cs.evalScript(parseInputCode, (result) => {
+                log('injectResult', `Injection result: ${result}`, result.includes('success') ? 'success' : 'error');
+                
+                // Test if function exists
+                cs.evalScript('typeof parseInput', (typeResult) => {
+                    log('injectResult', `parseInput type: ${typeResult}`, typeResult === 'function' ? 'success' : 'error');
+                });
+            });
+        }
+
+        function testParseInput() {
+            const result = document.getElementById('parseResult');
+            const csvData = document.getElementById('testCSV').value;
+            result.innerHTML = 'Testing parseInput function...\n';
+            
+            if (!cs) {
+                log('parseResult', '❌ CSInterface not available', 'error');
+                return;
+            }
+
+            if (!csvData.trim()) {
+                log('parseResult', '❌ No CSV data provided', 'error');
+                return;
+            }
+
+            log('parseResult', `Testing with CSV data: ${csvData.substring(0, 50)}...`, 'info');
+
+            // First check if parseInput exists
+            cs.evalScript('typeof parseInput', (typeResult) => {
+                log('parseResult', `parseInput function type: ${typeResult}`, 'info');
+                
+                if (typeResult !== 'function') {
+                    log('parseResult', '❌ parseInput function not available - run injection first', 'error');
+                    return;
+                }
+
+                // Call parseInput function
+                const script = `
+                    $.global.testData = ${JSON.stringify(csvData)};
+                    $.global.testKind = "csv";
+                    $.global.testGlobals = {};
+                    parseInput($.global.testData, $.global.testKind, $.global.testGlobals);
+                `;
+
+                cs.evalScript(script, (parseResult) => {
+                    log('parseResult', `Parse result: ${parseResult}`, 'info');
+                    
+                    try {
+                        const parsed = JSON.parse(parseResult);
+                        if (parsed.ok) {
+                            log('parseResult', `✅ SUCCESS! Parsed ${parsed.data.items.length} items`, 'success');
+                            log('parseResult', `First item: ${JSON.stringify(parsed.data.items[0], null, 2)}`, 'info');
+                        } else {
+                            log('parseResult', `❌ Parse failed: ${parsed.error}`, 'error');
+                        }
+                    } catch (e) {
+                        log('parseResult', `❌ Invalid JSON response: ${e.message}`, 'error');
+                    }
+                });
+            });
+        }
+
+        // Auto-run basic tests on load
+        setTimeout(() => {
+            testCSInterface();
+        }, 1000);
+    </script>
+</body>
+</html>
