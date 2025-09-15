@@ -1,7 +1,10 @@
 import { SequenceOptions, SlateSpec, Typography, ParsedInput } from '../types/models';
+import { insertMogrtSlate } from './mogrtAdapter';
 
+// Access Premiere Pro UXP API consistently via `uxp.premierepro`.
+// Using destructuring here makes bundling consistent and avoids `app` being undefined in dist.
 declare const require: (module: string) => any;
-const app = require('premierepro');
+const { premierepro: app } = require('uxp');
 
 export interface UndoGroup {
   label: string;
@@ -10,7 +13,11 @@ export interface UndoGroup {
 
 export async function runInUndoGroup<T>(label: string, fn: () => Promise<T>): Promise<T> {
   try {
-    return await app.project.undoGroup(() => fn(), label);
+    if (app?.project?.undoGroup) {
+      return await app.project.undoGroup(() => fn(), label);
+    }
+    // Fallback if undoGroup is unavailable in current host
+    return await fn();
   } catch (error) {
     console.error(`Undo group "${label}" failed:`, error);
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -179,9 +186,9 @@ async function createMogrtBasedGraphic(
   typography: Typography,
   sequence: any
 ): Promise<any> {
-  
   console.warn('Native text API not available, attempting mogrt fallback');
-  throw new Error('Mogrt fallback not yet implemented - please use CEP version');
+  // Defer to mogrtAdapter implementation
+  return await insertMogrtSlate(spec, data, typography, sequence);
 }
 
 export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> {

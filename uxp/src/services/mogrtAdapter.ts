@@ -1,7 +1,8 @@
 import { SlateSpec, Typography, ParsedInput } from '../types/models';
 
+// Use UXP's premiere API via `uxp.premierepro` for consistency
 declare const require: (module: string) => any;
-const app = require('premierepro');
+const { premierepro: app, plugin } = require('uxp');
 
 export interface MogrtTemplate {
   path: string;
@@ -27,9 +28,9 @@ export async function insertMogrtSlate(
   template: MogrtTemplate = DEFAULT_MOGRT_TEMPLATE
 ): Promise<any> {
   try {
-    const mogrtPath = resolveTemplatePath(template.path);
+    const mogrtPath = await resolveTemplatePath(template.path);
     
-    if (!(await fileExists(mogrtPath))) {
+    if (!mogrtPath) {
       throw new Error(`Mogrt template not found: ${mogrtPath}`);
     }
 
@@ -145,20 +146,21 @@ async function applyTypographyToMogrt(clip: any, typography: Typography): Promis
   }
 }
 
-function resolveTemplatePath(relativePath: string): string {
-  const fs = require('uxp').storage.localFileSystem;
-  const pluginFolder = require('uxp').plugin.folder;
-  return pluginFolder.nativePath + '/' + relativePath;
+// Resolve a file relative to the plugin folder and return native path string
+async function resolveTemplatePath(relativePath: string): Promise<string | null> {
+  try {
+    const pluginFolder = plugin.folder; // FileSystemFolder
+    const entry = await pluginFolder.getEntry(relativePath);
+    // Prefer nativePath if available for Premiere's importFiles
+    return entry?.nativePath || null;
+  } catch {
+    return null;
+  }
 }
 
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    const fs = require('uxp').storage.localFileSystem;
-    const entry = await fs.getEntryWithUrl(path);
-    return entry !== null;
-  } catch (error) {
-    return false;
-  }
+async function fileExists(relativePath: string): Promise<boolean> {
+  const nativePath = await resolveTemplatePath(relativePath);
+  return !!nativePath;
 }
 
 export async function validateMogrtTemplate(templatePath: string): Promise<{

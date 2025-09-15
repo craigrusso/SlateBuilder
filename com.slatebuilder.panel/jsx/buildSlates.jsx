@@ -1,8 +1,13 @@
 var slateBuilderMetadata = "X-SlateBuilder";
 var builtClips = [];
 
-function buildSlatesInTimeline(dataString) {
+buildSlatesInTimeline = function(dataString) {
     try {
+        // First check if we have a project open
+        if (!app.project) {
+            throw new Error("No project is open in Premiere Pro. Please open a project first.");
+        }
+        
         var data = JSON.parse(dataString);
         var parsedData = data.parsedData;
         
@@ -124,7 +129,8 @@ function findMogrtItem() {
     
     // If not found, try to import from AE_SLATES folder
     try {
-        var mogrtFile = new File(Folder.desktop.parent.fullName + "/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLANK_SLATE.mogrt");
+        var userFolder = Folder.myDocuments.parent;
+        var mogrtFile = new File(userFolder.fullName + "/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLANK_SLATE.mogrt");
         if (mogrtFile.exists) {
             var importedItems = app.project.importFiles([mogrtFile.fsName], false, app.project.rootItem, false);
             if (importedItems && importedItems.length > 0) {

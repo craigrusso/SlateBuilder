@@ -1,7 +1,7 @@
-function testJSX() {
-    $.writeln("JSX Test function called successfully!");
-    return JSON.stringify({ok: true, message: "JSX is working"});
-}
+testJSX = function() {
+    $.writeln("testJSX called successfully!");
+    return JSON.stringify({ok: true, message: "testJSX working", timestamp: new Date().toString()});
+};
 
 function testWithParams(text, kind, globals) {
     // Test function with parameters - just return success without using params
@@ -57,3 +57,19 @@ function testParseInput(text, kind, globals) {
 }
 
 // parseInput function removed - using main parseInput.jsx instead
+
+function testProjectStatus() {
+    try {
+        var result = {
+            ok: true,
+            hasProject: !!app.project,
+            projectName: app.project ? app.project.name : "No project",
+            hasActiveSequence: !!(app.project && app.project.activeSequence),
+            sequenceName: (app.project && app.project.activeSequence) ? app.project.activeSequence.name : "No sequence"
+        };
+        
+        return JSON.stringify(result);
+    } catch(e) {
+        return JSON.stringify({ok: false, error: String(e)});
+    }
+}

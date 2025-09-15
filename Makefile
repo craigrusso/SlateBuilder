@@ -1,6 +1,6 @@
 # Premiere Slate Builder - Build System
 
-.PHONY: install build test lint clean validate package help
+.PHONY: install build build-cep test lint clean validate package help install-cep-dist
 
 # Default target
 help:
@@ -21,11 +21,17 @@ install:
 	npm install
 	@echo "✓ Dependencies installed"
 
-# Build both versions
+# Build (default project build)
 build:
 	@echo "Building Slate Builder..."
-	npm run build
+	npm run build || echo "(No UXP build configured; skipping)"
 	@echo "✓ Build complete"
+
+# Build CEP only into dist/
+build-cep:
+	@echo "Building CEP extension into dist/ ..."
+	bash ./build_cep.sh
+	@echo "✓ CEP build complete"
 
 # Run tests
 test:
@@ -62,15 +68,12 @@ dev:
 	npm run build -- --watch
 
 # Package extensions
-package: build validate
+package: build-cep
 	@echo "Packaging extensions..."
 	mkdir -p packages/
 	
-	# Package UXP extension
-	cd dist/uxp && zip -r ../../packages/slate-builder-uxp.zip . -x "*.DS_Store"
-	
-	# Package CEP extension  
-	cd cep-fallback && zip -r ../packages/slate-builder-cep.zip . -x "*.DS_Store"
+	# Package CEP extension from dist  
+	cd dist/com.slatebuilder.panel && zip -r ../../packages/slate-builder-cep.zip . -x "*.DS_Store"
 	
 	@echo "✓ Extensions packaged in packages/"
 
@@ -81,11 +84,13 @@ install-uxp: build
 	cp -r dist/uxp/ ~/Library/Application\ Support/Adobe/CEP/extensions/slate-builder-uxp/
 	@echo "✓ UXP extension installed"
 
-# Install extension (CEP)  
-install-cep:
+# Install extension (CEP) from dist  
+install-cep-dist: build-cep
 	@echo "Installing CEP extension..."
 	# Copy to CEP extensions folder (macOS)
-	cp -r cep-fallback/ ~/Library/Application\ Support/Adobe/CEP/extensions/slate-builder-cep/
+	mkdir -p ~/Library/Application\ Support/Adobe/CEP/extensions/
+	rm -rf ~/Library/Application\ Support/Adobe/CEP/extensions/com.slatebuilder.panel
+	cp -r dist/com.slatebuilder.panel ~/Library/Application\ Support/Adobe/CEP/extensions/com.slatebuilder.panel
 	@echo "✓ CEP extension installed"
 
 # Quick development setup

@@ -26,6 +26,12 @@ cp com.slatebuilder.panel/jsx/*.jsx dist/com.slatebuilder.panel/jsx/
 echo "📋 Copying JS files..."
 cp com.slatebuilder.panel/js/*.js dist/com.slatebuilder.panel/js/
 
+# Copy lib files
+echo "📋 Copying lib files..."
+if [ -d "com.slatebuilder.panel/lib" ]; then
+    cp com.slatebuilder.panel/lib/*.js dist/com.slatebuilder.panel/lib/
+fi
+
 # Copy manifest
 echo "📋 Copying manifest..."
 cp com.slatebuilder.panel/CSXS/manifest.xml dist/com.slatebuilder.panel/CSXS/

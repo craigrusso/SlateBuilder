@@ -85,9 +85,14 @@ function createMarker(sequence, time, name, color) {
 }
 
 function ensureActiveSequence() {
-    if (!app.project.activeSequence) {
-        var newSequence = app.project.createNewSequence("Slate Sequence", "");
-        app.project.activeSequence = newSequence;
+    try {
+        if (!app.project.activeSequence) {
+            var newSequence = app.project.createNewSequence("Slate Sequence", "");
+            app.project.activeSequence = newSequence;
+        }
+        return app.project.activeSequence;
+    } catch (e) {
+        $.writeln("Error in ensureActiveSequence: " + e.toString());
+        return null;
     }
-    return app.project.activeSequence;
 }

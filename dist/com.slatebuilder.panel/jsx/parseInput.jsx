@@ -1,17 +1,18 @@
-function parseInput(text, kind, globals) {
+parseInput = function(text, kind, globals) {
     try {
         $.writeln("=== parseInput JSX START ===");
-        $.writeln("parseInput JSX called with arguments.length: " + arguments.length);
         
-        // Handle case where parameters might not be passed correctly
-        text = (arguments.length > 0) ? String(arguments[0] || "") : "";
-        kind = (arguments.length > 1) ? String(arguments[1] || "") : "";
-        globals = (arguments.length > 2) ? arguments[2] : {};
+        // Ensure we have valid input parameters
+        if (arguments.length === 0) {
+            throw "No arguments provided to parseInput";
+        }
         
-        $.writeln("parseInput JSX text: '" + text + "'");
-        $.writeln("parseInput JSX text type: " + typeof text);
-        $.writeln("parseInput JSX kind: '" + kind + "'"); 
-        $.writeln("parseInput JSX globals type: " + typeof globals);
+        text = String(text || "");
+        kind = String(kind || "");
+        globals = globals || {};
+        
+        $.writeln("parseInput text length: " + text.length);
+        $.writeln("parseInput kind: " + kind);
         
         // Validate input length
         if (text.length === 0) {
@@ -132,7 +133,7 @@ function parseInput(text, kind, globals) {
     }
 }
 
-function isPlaceholderRow(desc, matchup, date, evs) {
+isPlaceholderRow = function(desc, matchup, date, evs) {
     var descLower = String(desc || "").trim().toLowerCase();
     var matchupLower = String(matchup || "").trim().toLowerCase();
     var evsLower = String(evs || "").trim().toLowerCase();
@@ -150,7 +151,7 @@ function isPlaceholderRow(desc, matchup, date, evs) {
     return false;
 }
 
-function isValidMDY(s) {
+isValidMDY = function(s) {
     var trimmed = String(s || "").trim();
     if (!trimmed) return false;
     var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
@@ -161,7 +162,7 @@ function isValidMDY(s) {
     return mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && yy >= 1900;
 }
 
-function csvRows(t) {
+csvRows = function(t) {
     var lines = t.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
     var rows = [];
     for (var i = 0; i < lines.length; i++) {
@@ -174,17 +175,17 @@ function csvRows(t) {
     return rows;
 }
 
-function parseCSVLine(line) {
+parseCSVLine = function(line) {
     var result = [];
     var current = '';
     var inQuotes = false;
     var i = 0;
     
     while (i < line.length) {
-        var char = line[i];
+        var ch = line[i];
         var nextChar = line[i + 1];
         
-        if (char === '"') {
+        if (ch === '"') {
             if (inQuotes && nextChar === '"') {
                 current += '"';
                 i += 2;
@@ -192,11 +193,11 @@ function parseCSVLine(line) {
             } else {
                 inQuotes = !inQuotes;
             }
-        } else if (char === ',' && !inQuotes) {
+        } else if (ch === ',' && !inQuotes) {
             result.push(String(current || "").trim());
             current = '';
         } else {
-            current += char;
+            current += ch;
         }
         i++;
     }

@@ -4,36 +4,89 @@ class SlateBuilderCEP {
     constructor() {
         this.parsedData = null;
         this.mogrtDefaults = null;
-        this.cs = new CSInterface();
-        this.jsxBridge = new JSXBridge(this.cs);
-        this.testRunner = new TestRunner(this.jsxBridge);
         this.jsxReady = false;
         this.currentSlateIndex = 0; // Current preview slate index
         
-        // Initialize extension
-        this.initializeExtension();
+        // Wait for CEP to be available before initializing CSInterface
+        this.waitForCEP().then(() => {
+            try {
+                console.log('CEP ready, initializing CSInterface...');
+                this.cs = new CSInterface();
+                this.jsxBridge = new JSXBridge(this.cs);
+                
+                console.log('CSInterface created, starting extension initialization...');
+                
+                // Initialize extension
+                this.initializeExtension().catch(error => {
+                    console.error('Extension initialization failed:', error);
+                    this.handleInitializationError(error);
+                });
+            } catch (error) {
+                console.error('CSInterface creation failed:', error);
+                this.handleInitializationError(error);
+            }
+        }).catch(error => {
+            console.error('CEP wait failed:', error);
+            this.handleInitializationError(error);
+        });
+    }
+    
+    async waitForCEP() {
+        return new Promise((resolve) => {
+            const checkCEP = () => {
+                if (window.__adobe_cep__ && typeof CSInterface === 'function') {
+                    console.log('CEP is ready');
+                    resolve();
+                } else {
+                    console.log('Waiting for CEP...');
+                    setTimeout(checkCEP, 100);
+                }
+            };
+            checkCEP();
+        });
     }
     
     async initializeExtension() {
         try {
             console.log('Starting CEP extension initialization...');
-            
-            // Load JSX files first and wait for completion
-            await this.loadJSXFiles();
-            this.jsxReady = true;
-            console.log('JSX files loaded successfully');
-            
-            // Setup tests for development
-            this.setupTests();
+
+            // Initialize UI immediately so buttons work even if JSX load fails
             this.initializeUI();
             this.loadMOGRTDefaults();
             this.loadExistingLogo();
             this.loadSavedSettings();
-            
-            // Initial preview update after a short delay to let settings load
-            setTimeout(() => this.updatePreview(), 300);
-            console.log('SlateBuilderCEP initialized successfully');
-            
+
+            // First paint of preview once controls exist
+            setTimeout(() => this.updatePreview(), 150);
+
+            // Try direct function injection first (most reliable for Premiere 2025)
+            this.injectCriticalFunctions()
+                .then(() => {
+                    this.jsxReady = true;
+                    console.log('✅ Critical functions injected directly');
+                    this.showMessage('JSX functions loaded successfully', 'success');
+                })
+                .catch(async (error) => {
+                    console.warn('Direct injection failed, trying file loading:', error);
+                    // Fallback to file loading methods
+                    try {
+                        await this.loadJSXFilesRobust();
+                        this.jsxReady = true;
+                        console.log('✅ JSX files loaded via robust loader');
+                    } catch (e) {
+                        console.warn('Robust loader failed, trying file injection:', e);
+                        try {
+                            await this.injectJSXFromFiles();
+                            this.jsxReady = true;
+                            console.log('✅ JSX files injected successfully');
+                        } catch (e2) {
+                            console.error('All JSX loading methods failed:', e2);
+                            this.showMessage('JSX load failed. Extension will run in limited mode.', 'error');
+                        }
+                    }
+                });
+
+            console.log('SlateBuilderCEP UI initialized');
         } catch (error) {
             console.error('Failed to initialize SlateBuilderCEP:', error);
             this.showMessage('Extension initialization failed: ' + error.message, 'error');
@@ -41,134 +94,235 @@ class SlateBuilderCEP {
     }
     
     async loadJSXFiles() {
-        console.log('Loading JSX files...');
+        console.log('Loading JSX files with proper path escaping...');
         
-        // Try multiple path resolution methods
-        let extensionPath;
-        try {
-            extensionPath = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION);
-            console.log('Extension path from getSystemPath:', extensionPath);
-        } catch (e) {
-            console.error('getSystemPath failed:', e);
-            // Fallback to relative paths
-            extensionPath = '.';
-        }
+        // Get extension path and normalize (strip file://, decode %20)  
+        const cs = this.cs;
+        const rawExtPath = cs.getSystemPath(cs.SystemPath.EXTENSION);
+        const normalizePath = (p) => {
+            try {
+                if (p && p.indexOf('file://') === 0) {
+                    // Remove scheme and decode URI components
+                    const noScheme = p.replace(/^file:\/\//, '');
+                    return decodeURI(noScheme);
+                }
+                return decodeURI(p || '');
+            } catch (e) {
+                return p || '';
+            }
+        };
+        const extPath = normalizePath(rawExtPath);
+        const jsxDir = (extPath.endsWith('/') ? extPath : extPath + '/') + "jsx/";
+        console.log('JSX directory (raw):', rawExtPath);
+        console.log('JSX directory (normalized):', jsxDir);
         
-        // Also try the manifest approach - CEP might be auto-loading these
-        console.log('Testing if functions already exist from manifest...');
-        const manifestFunctionsExist = await new Promise((resolve) => {
-            this.cs.evalScript('typeof parseInput', (result) => {
-                console.log('parseInput type from manifest:', result);
+        // Escape function for paths (handles spaces and quotes on macOS)
+        const escapePath = (path) => path.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        
+        // Test if buildSlatesInTimeline function already exists
+        console.log('Testing if JSX functions already exist...');
+        const functionsExist = await new Promise((resolve) => {
+            cs.evalScript('typeof buildSlatesInTimeline', (result) => {
+                console.log('buildSlatesInTimeline type:', result);
                 resolve(result === 'function');
             });
         });
         
-        if (manifestFunctionsExist) {
-            console.log('✅ Functions already loaded via manifest');
+        if (functionsExist) {
+            console.log('✅ JSX functions already loaded');
             return;
         }
         
-        // List of JSX files to load in order (dependencies first)
-        const jsxFiles = [
-            'jsx/utils.jsx',
-            'jsx/parseInput.jsx', 
-            'jsx/buildSlates.jsx',
-            'jsx/ppro.jsx',
-            'jsx/test.jsx'
-        ];
+        // JSX files to load in dependency order
+        const jsxFiles = ['utils.jsx', 'test.jsx', 'parseInput.jsx', 'buildSlates.jsx'];
+        const loadErrors = [];
         
-        // Try multiple loading approaches
-        for (let i = 0; i < jsxFiles.length; i++) {
-            const file = jsxFiles[i];
-            let loaded = false;
+        // Load each JSX file with proper path escaping
+        for (const filename of jsxFiles) {
+            const fullPath = jsxDir + filename;
+            const safePath = escapePath(fullPath);
             
-            // Method 1: Absolute path
-            const absolutePath = extensionPath + '/' + file;
             await new Promise((resolve) => {
-                console.log(`Trying absolute path: ${absolutePath}`);
-                this.cs.evalScript(`$.evalFile('${absolutePath}')`, (result) => {
-                    if (result !== "EvalScript error." && result !== "undefined" && result !== "") {
-                        console.log(`✅ Loaded ${file} with absolute path`);
-                        loaded = true;
+                console.log(`Loading ${filename} from: ${fullPath}`);
+                cs.evalScript(`$.evalFile("${safePath}")`, (result) => {
+                    console.log(`${filename} load result:`, result);
+                    if (result === "EvalScript error.") {
+                        console.error(`❌ Failed to load ${filename} - check path and syntax`);
+                        loadErrors.push(filename);
+                        resolve();
                     } else {
-                        console.log(`❌ Absolute path failed for ${file}`);
+                        console.log(`✅ Loaded ${filename} successfully`);
+                        resolve();
+                    }
+                });
+            });
+        }
+        
+        // Verify buildSlatesInTimeline is now available
+        const loaded = await new Promise((resolve) => {
+            cs.evalScript('typeof buildSlatesInTimeline', (result) => {
+                console.log('Final check - buildSlatesInTimeline type:', result);
+                resolve(result === 'function');
+            });
+        });
+        
+        if (!loaded) {
+            // Check for parseInput as a useful partial success
+            const parseLoaded = await new Promise((resolve) => {
+                cs.evalScript('typeof parseInput', (result) => resolve(result === 'function'));
+            });
+            if (parseLoaded) {
+                console.warn('buildSlatesInTimeline not found, but parseInput is available.');
+            } else {
+                console.warn('Neither buildSlatesInTimeline nor parseInput are available.');
+            }
+            if (loadErrors.length) {
+                const first = loadErrors[0];
+                const hintPath = jsxDir + first;
+                this.showMessage(`JSX load warnings: ${loadErrors.join(', ')}. First missing/failed: ${hintPath}`, 'error');
+                console.log('JSX resolved directory:', jsxDir);
+            }
+        } else {
+            console.log('✅ All JSX files loaded successfully');
+        }
+    }
+
+    // Robust loader that handles file:// URLs and %20 in paths within ExtendScript itself
+    async loadJSXFilesRobust() {
+        console.log('Loading JSX files (robust)...');
+        const cs = this.cs;
+        // Reuse normalized dir calculation
+        const rawExtPath = cs.getSystemPath(cs.SystemPath.EXTENSION);
+        const normalizePath = (p) => {
+            try {
+                if (p && p.indexOf('file://') === 0) {
+                    const noScheme = p.replace(/^file:\/\//, '');
+                    return decodeURI(noScheme);
+                }
+                return decodeURI(p || '');
+            } catch (e) {
+                return p || '';
+            }
+        };
+        const extPath = normalizePath(rawExtPath);
+        const jsxDir = (extPath.endsWith('/') ? extPath : extPath + '/') + 'jsx/';
+        console.log('JSX directory (robust):', jsxDir);
+
+        const jsxFiles = ['utils.jsx', 'test.jsx', 'parseInput.jsx', 'buildSlates.jsx'];
+        const loadErrors = [];
+
+        for (const filename of jsxFiles) {
+            const fullPath = jsxDir + filename;
+            await new Promise((resolve) => {
+                const encoded = fullPath.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+                const script = `
+                    (function(){
+                        try {
+                            var p = '${encoded}';
+                            if (p.indexOf('file://') === 0) {
+                                p = decodeURI(p.replace(/^file:\\/\//, ''));
+                            } else {
+                                p = decodeURI(p);
+                            }
+                            var f = new File(p);
+                            if (!f || !f.exists) { return 'FILE_NOT_FOUND:' + p; }
+                            $.evalFile(f);
+                            return 'OK';
+                        } catch (e) { return 'ERROR:' + e.toString(); }
+                    })();
+                `;
+                cs.evalScript(script, (result) => {
+                    console.log(`${filename} load result:`, result);
+                    if (!result || result === 'EvalScript error.' || result.indexOf('ERROR:') === 0 || result.indexOf('FILE_NOT_FOUND:') === 0) {
+                        loadErrors.push(filename);
                     }
                     resolve();
                 });
             });
-            
-            // Method 2: Try relative path if absolute failed
-            if (!loaded) {
-                await new Promise((resolve) => {
-                    console.log(`Trying relative path: ./${file}`);
-                    this.cs.evalScript(`$.evalFile('./${file}')`, (result) => {
-                        if (result !== "EvalScript error." && result !== "undefined" && result !== "") {
-                            console.log(`✅ Loaded ${file} with relative path`);
-                            loaded = true;
-                        } else {
-                            console.log(`❌ Relative path failed for ${file}`);
-                        }
-                        resolve();
-                    });
-                });
-            }
-            
-            // Method 3: Try direct file read and eval
-            if (!loaded) {
-                await new Promise((resolve) => {
-                    console.log(`Trying direct evaluation for ${file}`);
-                    // This is a fallback - we'll inject the file contents directly
-                    this.cs.evalScript(`
-                        try {
-                            var fileObj = new File('${absolutePath}');
-                            if (fileObj.exists) {
-                                fileObj.open('r');
-                                var content = fileObj.read();
-                                fileObj.close();
-                                eval(content);
-                                'SUCCESS';
-                            } else {
-                                'FILE_NOT_FOUND';
-                            }
-                        } catch (e) {
-                            'ERROR: ' + e.toString();
-                        }
-                    `, (result) => {
-                        console.log(`Direct eval result for ${file}:`, result);
-                        if (result === 'SUCCESS') {
-                            console.log(`✅ Loaded ${file} with direct eval`);
-                            loaded = true;
-                        }
-                        resolve();
-                    });
-                });
-            }
-            
-            if (!loaded) {
-                console.error(`❌ All methods failed for ${file}`);
-            }
-            
-            // Small delay between file loads
-            await new Promise(resolve => setTimeout(resolve, 200));
         }
-        
-        // Test if key functions are available after loading attempts
-        await this.testJSXFunctions();
-        
-        // NUCLEAR OPTION: If still no functions, inject them directly
-        const stillMissing = await new Promise((resolve) => {
-            this.cs.evalScript('typeof parseInput', (result) => {
-                resolve(result !== 'function');
+
+        const okBuild = await new Promise((resolve) => cs.evalScript('typeof buildSlatesInTimeline', (r) => resolve(r === 'function')));
+        const okParse = await new Promise((resolve) => cs.evalScript('typeof parseInput', (r) => resolve(r === 'function')));
+
+        if (!okBuild && !okParse) {
+            const msg = `JSX load warnings: ${loadErrors.join(', ')}. First missing/failed: ${jsxDir + (loadErrors[0] || '')}`;
+            this.showMessage(msg, 'error');
+            throw new Error('JSX failed to load');
+        }
+
+        console.log('✅ Robust JSX load completed');
+    }
+
+    // Last‑resort loader: read JSX files in the panel (CEP fs or Node fs) and eval as text in ExtendScript
+    async injectJSXFromFiles() {
+        console.log('Injecting JSX by reading files and evaluating source...');
+        const cs = this.cs;
+
+        // Resolve folder path
+        const rawExtPath = cs.getSystemPath(cs.SystemPath.EXTENSION);
+        const normalizePath = (p) => {
+            try { return decodeURI((p || '').replace(/^file:\/\//, '')); } catch (_) { return p || ''; }
+        };
+        const extPath = normalizePath(rawExtPath);
+        const jsxDir = (extPath.endsWith('/') ? extPath : extPath + '/') + 'jsx/';
+
+        const jsxFiles = ['utils.jsx', 'test.jsx', 'parseInput.jsx', 'buildSlates.jsx'];
+
+        // Reader that works with either CEP fs or Node fs
+        const readTextFile = (absPath) => new Promise((resolve, reject) => {
+            try {
+                if (window.cep && window.cep.fs && window.cep.fs.readFile) {
+                    const res = window.cep.fs.readFile(absPath);
+                    if (res.err === 0) return resolve(res.data);
+                    return reject(new Error('CEP fs error ' + res.err + ' for ' + absPath));
+                }
+            } catch (_) {}
+            try {
+                const fs = window.require ? window.require('fs') : null;
+                if (fs && fs.readFile) {
+                    fs.readFile(absPath, { encoding: 'utf8' }, (err, data) => {
+                        if (err) reject(err); else resolve(data);
+                    });
+                    return;
+                }
+            } catch (e2) { return reject(e2); }
+            reject(new Error('No filesystem API available to read ' + absPath));
+        });
+
+        // Eval a code block inside ExtendScript engine
+        const evalCode = (code, label) => new Promise((resolve, reject) => {
+            const safe = JSON.stringify(String(code)); // escape for embedding
+            const script = `
+                (function(){
+                    try { eval(${safe}); return 'OK'; }
+                    catch (e) { return 'ERROR:' + e.toString(); }
+                })();`;
+            cs.evalScript(script, (result) => {
+                console.log(label + ' injection result:', result);
+                if (!result || result === 'EvalScript error.' || String(result).indexOf('ERROR:') === 0) {
+                    reject(new Error(label + ' injection failed: ' + result));
+                } else { resolve(); }
             });
         });
-        
-        if (stillMissing) {
-            console.log('🚨 NUCLEAR OPTION: Injecting parseInput function directly');
-            await this.injectCriticalFunctions();
+
+        for (const filename of jsxFiles) {
+            const path = jsxDir + filename;
+            const code = await readTextFile(path);
+            await evalCode(code, filename);
         }
+
+        // Verify
+        const okBuild = await new Promise((resolve) => cs.evalScript('typeof buildSlatesInTimeline', (r) => resolve(r === 'function')));
+        const okParse = await new Promise((resolve) => cs.evalScript('typeof parseInput', (r) => resolve(r === 'function')));
+        if (!okBuild && !okParse) {
+            throw new Error('Injected JSX functions not available');
+        }
+
+        console.log('✅ JSX injection fallback completed');
     }
     
     async injectCriticalFunctions() {
+        console.log('Injecting critical functions directly as strings...');
         // Inject the critical parseInput function directly
         const parseInputCode = `
 function parseInput(text, kind, globals) {
@@ -356,9 +510,17 @@ function testJSX() {
     }
     
     initializeUI() {
-        document.getElementById('importBtn').onclick = () => this.importCSV();
-        document.getElementById('parseBtn').onclick = () => this.parseInput();
-        document.getElementById('buildBtn').onclick = () => this.buildSlates();
+        const importBtn = document.getElementById('importBtn');
+        const parseBtn = document.getElementById('parseBtn');
+        const buildBtn = document.getElementById('buildBtn');
+
+        if (importBtn) importBtn.onclick = () => this.importCSV();
+        if (parseBtn) parseBtn.onclick = () => this.parseInput();
+        if (buildBtn) buildBtn.onclick = () => this.buildSlates();
+        const diagTop = document.getElementById('diagToggleTopBtn');
+        if (diagTop) diagTop.onclick = () => { this.scrollToDiagnostics(); };
+        
+        // Dev-only ExtendScript test disabled in production
         
         // Logo controls
         document.getElementById('loadLogoBtn').onclick = () => this.loadLogo();
@@ -372,6 +534,12 @@ function testJSX() {
         
         // Text controls
         this.initializeTextControls();
+
+        // Keep preview responsive
+        window.addEventListener('resize', () => this.updatePreview());
+
+        // Diagnostics hooks
+        this.initializeDiagnostics();
     }
     
     initializeSliders() {
@@ -494,7 +662,19 @@ function testJSX() {
     
     showMessage(message, type = 'info') {
         const messageArea = document.getElementById('messageArea');
-        messageArea.textContent = message;
+        // Render message and add diagnostics quick-action on errors
+        messageArea.innerHTML = '';
+        const span = document.createElement('span');
+        span.textContent = message + ' ';
+        messageArea.appendChild(span);
+        if (type === 'error') {
+            const btn = document.createElement('button');
+            btn.textContent = 'Run Diagnostics';
+            btn.className = 'small-btn';
+            btn.style.marginLeft = '8px';
+            btn.onclick = () => { this.scrollToDiagnostics(); this.runDiagnosticsSelfTest(); };
+            messageArea.appendChild(btn);
+        }
         messageArea.className = type;
         messageArea.style.display = 'block';
         
@@ -503,6 +683,11 @@ function testJSX() {
                 messageArea.style.display = 'none';
             }, 5000);
         }
+    }
+
+    scrollToDiagnostics() {
+        const el = document.getElementById('diagnosticsSection');
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     
     
@@ -601,6 +786,253 @@ function testJSX() {
             this.parsedData = null;
             document.getElementById('buildBtn').disabled = true;
         }
+    }
+
+    // ---------- Diagnostics UI ----------
+    initializeDiagnostics() {
+        const byId = (id) => document.getElementById(id);
+        const btnSelf = byId('diagSelfTestBtn');
+        const btnLoad = byId('diagLoadJSXBtn');
+        const btnInject = byId('diagInjectBtn');
+        const btnFuncs = byId('diagFuncsBtn');
+        const btnPaths = byId('diagPathsBtn');
+        const btnProbes = byId('diagProbesBtn');
+        const btnHost = byId('diagHostBtn');
+        const btnLogPath = byId('diagLogPathBtn');
+        const btnOpenLog = byId('diagOpenLogBtn');
+        const btnCopy = byId('diagCopyBtn');
+        const btnReadLog = byId('diagReadLogBtn');
+        const btnBackTop = byId('diagBackTopBtn');
+        const btnClear = byId('diagClearBtn');
+
+        if (btnSelf) btnSelf.onclick = () => this.runDiagnosticsSelfTest();
+        if (btnLoad) btnLoad.onclick = async () => {
+            this.diagLog('Loading JSX (robust)...');
+            try { await this.loadJSXFilesRobust(); this.diagLog('✅ Robust JSX load OK'); }
+            catch (e) { this.diagLog('❌ Robust load failed: ' + e.message); }
+        };
+        if (btnInject) btnInject.onclick = async () => {
+            this.diagLog('Injecting JSX fallback...');
+            try { await this.injectJSXFromFiles(); this.diagLog('✅ Injection fallback OK'); }
+            catch (e) { this.diagLog('❌ Injection failed: ' + e.message); }
+        };
+        if (btnFuncs) btnFuncs.onclick = () => this.reportJSXFunctions();
+        if (btnPaths) btnPaths.onclick = () => this.reportPaths();
+        if (btnProbes) btnProbes.onclick = () => this.runEngineProbes();
+        if (btnHost) btnHost.onclick = () => this.reportHostInfo();
+        if (btnLogPath) btnLogPath.onclick = () => this.showCEPLogPath();
+        if (btnOpenLog) btnOpenLog.onclick = () => this.openCEPLog();
+        if (btnCopy) btnCopy.onclick = () => this.copyDiagnostics();
+        if (btnReadLog) btnReadLog.onclick = () => this.readCEPLog();
+        if (btnBackTop) btnBackTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (btnClear) btnClear.onclick = () => this.clearDiag();
+    }
+
+    diagLog(msg) {
+        const el = document.getElementById('diagLog');
+        if (!el) return;
+        const ts = new Date().toISOString().substr(11,8);
+        el.textContent += `[${ts}] ${msg}\n`;
+        el.scrollTop = el.scrollHeight;
+    }
+
+    clearDiag() {
+        const el = document.getElementById('diagLog');
+        if (el) el.textContent = '';
+    }
+
+    reportPaths() {
+        try {
+            const rawExtPath = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION);
+            const normalizePath = (p) => { try { return decodeURI((p || '').replace(/^file:\/\//, '')); } catch (_) { return p || ''; } };
+            const extPath = normalizePath(rawExtPath);
+            const jsxDir = (extPath.endsWith('/') ? extPath : extPath + '/') + 'jsx/';
+            this.diagLog('Extension path (raw): ' + rawExtPath);
+            this.diagLog('Extension path (norm): ' + extPath);
+            this.diagLog('JSX dir: ' + jsxDir);
+        } catch (e) {
+            this.diagLog('Path report error: ' + e.message);
+        }
+    }
+
+    async reportJSXFunctions() {
+        const funcs = ['parseInput', 'buildSlatesInTimeline', 'testJSX'];
+        for (const f of funcs) {
+            await new Promise((resolve) => this.cs.evalScript(`typeof ${f}`, (r) => { this.diagLog(`${f}: ${r}`); resolve(); }));
+        }
+    }
+
+    reportHostInfo() {
+        try {
+            const env = this.cs.getHostEnvironment && this.cs.getHostEnvironment();
+            this.diagLog('Host env: ' + JSON.stringify(env));
+        } catch (e) { this.diagLog('Host info error: ' + e.message); }
+        try {
+            const api = window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion ? window.__adobe_cep__.getAPIVersion() : 'n/a';
+            this.diagLog('CEP API version: ' + api);
+        } catch (e) { this.diagLog('CEP API error: ' + e.message); }
+    }
+
+    getCEPLogPath() {
+        // Best-effort compose of CEPHtmlEngine log path
+        const env = this.cs.getHostEnvironment ? this.cs.getHostEnvironment() : null;
+        const appVer = env && env.appVersion ? env.appVersion : '0.0.0';
+        // Derive home dir from extension path if Node is unavailable
+        const rawExt = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION) || '';
+        const normExt = String(rawExt).replace(/^file:\/\//,'');
+        const segs = normExt.split('/');
+        const home = segs.length > 2 ? ('/' + segs[1] + '/' + segs[2]) : '~';
+        const api = (window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion) ? window.__adobe_cep__.getAPIVersion() : '12.0.0';
+        const apiMajor = String(api).split('.')[0] || '12';
+        // Example: ~/Library/Logs/CSXS/CEPHtmlEngine12-PPRO-25.3.0-com.slatebuilder.panel.log
+        const path = `${home}/Library/Logs/CSXS/CEPHtmlEngine${apiMajor}-PPRO-${appVer}-com.slatebuilder.panel.log`;
+        return path;
+    }
+
+    showCEPLogPath() {
+        const p = this.getCEPLogPath();
+        this.diagLog('CEP log path: ' + p);
+        this.showMessage('CEP log path shown in diagnostics', 'info');
+    }
+
+    openCEPLog() {
+        const p = this.getCEPLogPath();
+        try {
+            const url = 'file://' + p.replace(/ /g, '%20');
+            if (window.__adobe_cep__ && window.__adobe_cep__.openURLInDefaultBrowser) {
+                window.__adobe_cep__.openURLInDefaultBrowser(url);
+                this.diagLog('Opening: ' + url);
+            } else {
+                this.diagLog('openURLInDefaultBrowser not available');
+            }
+        } catch (e) { this.diagLog('Open log error: ' + e.message); }
+    }
+
+    copyDiagnostics() {
+        const el = document.getElementById('diagLog');
+        if (!el) return;
+        const text = el.textContent || '';
+        const done = () => { this.showMessage('Diagnostics copied to clipboard', 'success'); };
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(()=>this.fallbackCopy(text, done));
+            } else {
+                this.fallbackCopy(text, done);
+            }
+        } catch (_) { this.fallbackCopy(text, done); }
+    }
+
+    fallbackCopy(text, cb) {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+            document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+            document.body.removeChild(ta); cb();
+        } catch (e) { this.diagLog('Clipboard copy failed: ' + e.message); }
+    }
+
+    readCEPLog() {
+        const path = this.getCEPLogPath();
+        this.diagLog('Reading CEP log: ' + path);
+        const print = (data) => {
+            if (!data) { this.diagLog('No data read from log'); return; }
+            const lines = String(data).split(/\r?\n/);
+            const tail = lines.slice(Math.max(0, lines.length - 100));
+            this.diagLog('--- CEP LOG (last 100 lines) ---');
+            tail.forEach(l => this.diagLog(l));
+            this.diagLog('--- END LOG ---');
+        };
+        try {
+            if (window.cep && window.cep.fs && window.cep.fs.readFile) {
+                const res = window.cep.fs.readFile(path);
+                if (res.err === 0) return print(res.data);
+                this.diagLog('CEP fs error: ' + res.err);
+            }
+        } catch (e) { this.diagLog('CEP fs read error: ' + e.message); }
+        try {
+            const fs = window.require && window.require('fs');
+            if (fs) {
+                fs.readFile(path, { encoding: 'utf8' }, (err, data) => {
+                    if (err) this.diagLog('Node fs error: ' + err.message); else print(data);
+                });
+            }
+        } catch (e2) { this.diagLog('Node fs read error: ' + e2.message); }
+    }
+
+    async runDiagnosticsSelfTest() {
+        this.clearDiag();
+        this.diagLog('Starting self-test...');
+        this.diagLog('CEP present: ' + (!!window.__adobe_cep__));
+        this.diagLog('CSInterface typeof: ' + typeof CSInterface);
+        try { this.diagLog('API version: ' + (window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion ? window.__adobe_cep__.getAPIVersion() : 'n/a')); } catch (e) { this.diagLog('API version error: ' + e.message); }
+
+        this.reportPaths();
+
+        // Check file presence using CEP fs if available
+        try {
+            const rawExt = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION);
+            const ext = decodeURI((rawExt || '').replace(/^file:\/\//, ''));
+            const files = ['utils.jsx','test.jsx','parseInput.jsx','buildSlates.jsx'];
+            const base = (ext.endsWith('/')?ext:ext+'/') + 'jsx/';
+            if (window.cep && window.cep.fs && window.cep.fs.stat) {
+                files.forEach(fn => {
+                    const s = window.cep.fs.stat(base + fn);
+                    this.diagLog(`fs.stat ${fn}: ${s.err === 0 ? 'exists' : 'missing ('+s.err+')'}`);
+                });
+            } else {
+                this.diagLog('CEP fs API not available to stat files');
+            }
+        } catch (e) { this.diagLog('File stat error: ' + e.message); }
+
+        // Simple engine test (use CSInterface wrapper so we pass engine name if supported)
+        await new Promise((resolve)=> {
+            try {
+                this.cs.evalScript('try{(1+1).toString()}catch(e){"ERR:"+e}', (r)=>{ this.diagLog('ExtendScript (1+1) => ' + r); resolve(); });
+            } catch (e) { this.diagLog('ExtendScript eval error: ' + e.message); resolve(); }
+        });
+
+        // Function availability
+        await this.reportJSXFunctions();
+
+        // If everything is EvalScript error, provide clear remediation steps
+        const el = document.getElementById('diagLog');
+        const txt = (el && el.textContent) || '';
+        const allEvalErr = /EvalScript error\./g.test(txt) && !/function/g.test(txt);
+        if (allEvalErr) {
+            this.diagLog('Detected global ExtendScript failure. Showing remediation steps.');
+            this.showBlockingAdvice();
+        }
+
+        this.diagLog('Self-test complete.');
+    }
+
+    showBlockingAdvice() {
+        const steps = [
+            'Premiere > Preferences > General > Enable Legacy CEP Extensions, then restart',
+            'Try installing to system folder: /Library/Application Support/Adobe/CEP/extensions',
+            'macOS (Apple Silicon): try launching Premiere using Rosetta (Get Info > Open using Rosetta), then test',
+            'PlayerDebugMode already set; if still blocked, check Gatekeeper/Security preferences',
+        ];
+        this.showMessage('⚠️ Premiere is blocking ExtendScript. ' + steps.join(' | '), 'error');
+        steps.forEach(s => this.diagLog('ADVICE: ' + s));
+    }
+
+    async runEngineProbes() {
+        this.diagLog('Starting engine probes...');
+        const probes = [
+            {label: 'CS eval 2-arg', fn: (cb) => { try { window.__adobe_cep__.evalScript('2', (r)=>cb(null,r)); } catch(e){ cb(e); } }},
+            {label: 'CS eval 3-arg (engine)', fn: (cb) => { try { window.__adobe_cep__.evalScript('2', (r)=>cb(null,r), 'slatebuilder'); } catch(e){ cb(e); } }},
+            {label: 'Wrapper eval', fn: (cb) => { try { this.cs.evalScript('2', (r)=>cb(null,r)); } catch(e){ cb(e); } }},
+            {label: '$.engineName', fn: (cb) => { this.cs.evalScript('try{$.engineName}catch(e){"ERR:"+e}', (r)=>cb(null,r)); }},
+            {label: 'typeof app', fn: (cb) => { this.cs.evalScript('try{typeof app}catch(e){"ERR:"+e}', (r)=>cb(null,r)); }},
+            {label: 'writeln ok', fn: (cb) => { this.cs.evalScript('try{$.writeln("ok");"ok"}catch(e){"ERR:"+e}', (r)=>cb(null,r)); }},
+        ];
+        for (const p of probes) {
+            await new Promise((resolve)=>{
+                p.fn((err,res)=>{ this.diagLog(`${p.label}: ${err?('ERR:'+err.message):res}`); resolve(); });
+            });
+        }
+        this.diagLog('Engine probes complete.');
     }
 
     // Direct JavaScript parsing functions (from working UXP version)
@@ -811,10 +1243,12 @@ function testJSX() {
     }
     
     buildSlates() {
+        console.log('Build slates called, parsedData:', this.parsedData);
         if (!this.parsedData) {
-            this.showMessage('No parsed data available', 'error');
+            this.showMessage('No parsed data available. Parse data first.', 'error');
             return;
         }
+        console.log('parsedData items count:', this.parsedData.items ? this.parsedData.items.length : 'no items');
         
         this.showMessage('Building slates in timeline...', 'info');
         document.getElementById('buildBtn').disabled = true;
@@ -830,20 +1264,42 @@ function testJSX() {
             dateColor: document.getElementById('dateColor').value
         };
         
-        this.showMessage('Building slates in Premiere Pro timeline...', 'info');
-        document.getElementById('buildBtn').disabled = true;
-        
-        // Build each slate directly via CSInterface 
-        this.buildSlatesDirectly()
-            .then((result) => {
-                this.showMessage(`✅ Successfully created ${result.slatesBuilt} slates in timeline!`, 'success');
-                document.getElementById('buildBtn').disabled = false;
-            })
-            .catch((error) => {
-                console.error('Build error:', error);
-                this.showMessage(`❌ Build failed: ${error.message}`, 'error');
-                document.getElementById('buildBtn').disabled = false;
-            });
+        // Prefer full JSX builder if available; otherwise fallback to marker-only build
+        this.cs.evalScript('typeof buildSlatesInTimeline', (typeResult) => {
+            if (typeResult === 'function') {
+                const payload = {
+                    parsedData: this.parsedData,
+                    slateDuration: opts.slateSec,
+                    blackDuration: opts.blackSec
+                };
+                const json = JSON.stringify(payload).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                const script = `buildSlatesInTimeline("${json}")`;
+                this.cs.evalScript(script, (res) => {
+                    try {
+                        const response = JSON.parse(res);
+                        if (response && response.success) {
+                            this.showMessage(`✅ Successfully created ${response.count} slates in timeline!`, 'success');
+                        } else {
+                            this.showMessage(`❌ Build failed: ${response && response.error ? response.error : res}`, 'error');
+                        }
+                    } catch (e) {
+                        this.showMessage(`❌ Build failed: ${res}`, 'error');
+                    }
+                    document.getElementById('buildBtn').disabled = false;
+                });
+            } else {
+                this.buildSlatesDirectly()
+                    .then((result) => {
+                        this.showMessage(`✅ Created ${result.slatesBuilt} slate markers (fallback)`, 'success');
+                        document.getElementById('buildBtn').disabled = false;
+                    })
+                    .catch((error) => {
+                        console.error('Build error:', error);
+                        this.showMessage(`❌ Build failed: ${error.message}`, 'error');
+                        document.getElementById('buildBtn').disabled = false;
+                    });
+            }
+        });
     }
     
     async buildSlatesDirectly() {
@@ -853,76 +1309,56 @@ function testJSX() {
                 return;
             }
             
-            // Test basic ExtendScript first
-            const testScript = `
-try {
-    if (!app.project.activeSequence) {
-        "ERROR: No active sequence";
-    } else {
-        "SUCCESS: Active sequence found";
-    }
-} catch(e) {
-    "ERROR: " + e.toString();
-}
+            // Define a tiny helper in ExtendScript to avoid long eval strings
+            const ensureHelperScript = `
+                (function(){
+                    try {
+                        if (typeof sb_fallbackBuildMarkers !== 'function') {
+                            sb_fallbackBuildMarkers = function(itemCount) {
+                                try {
+                                    if (!app.project || !app.project.activeSequence) {
+                                        return JSON.stringify({success:false,error:'No active sequence'});
+                                    }
+                                    app.beginUndoGroup('Build Slate Markers');
+                                    var sequence = app.project.activeSequence;
+                                    var builtCount = 0;
+                                    var ticksPerSecond = 254016000000;
+                                    var slateDuration = 5 * ticksPerSecond;
+                                    var blackDuration = 5 * ticksPerSecond;
+                                    var currentTimeTicks = 0;
+                                    for (var i = 0; i < itemCount; i++) {
+                                        try {
+                                            var marker = sequence.markers.createMarker(currentTimeTicks);
+                                            if (marker) {
+                                                marker.name = 'SLATE_' + (i + 1);
+                                                marker.comments = 'Slate Builder Generated';
+                                                marker.setColorByIndex(2);
+                                            }
+                                            currentTimeTicks += slateDuration + blackDuration;
+                                            builtCount++;
+                                        } catch (e1) {}
+                                    }
+                                    try { app.endUndoGroup(); } catch(e2) {}
+                                    return JSON.stringify({success:true,slatesBuilt:builtCount});
+                                } catch (e3) {
+                                    try { app.endUndoGroup(); } catch(e4) {}
+                                    return JSON.stringify({success:false,error:e3.toString()});
+                                }
+                            };
+                        }
+                        return 'OK';
+                    } catch (e) { return 'ERROR:' + e.toString(); }
+                })();
             `;
-            
-            console.log('Testing basic ExtendScript access...');
-            this.cs.evalScript(testScript, (testResult) => {
-                console.log('Test result:', testResult);
-                
-                if (testResult.includes('ERROR')) {
-                    reject(new Error(testResult));
+            this.cs.evalScript(ensureHelperScript, (helperResult) => {
+                if (helperResult === 'EvalScript error.' || (helperResult && helperResult.indexOf('ERROR:') === 0)) {
+                    const detail = (helperResult && helperResult !== 'EvalScript error.') ? (' Details: ' + helperResult) : '';
+                    reject(new Error('ExtendScript setup failed' + detail));
                     return;
                 }
-                
-                // Now try to build markers - simplified approach
+
                 const itemCount = this.parsedData.items.length;
-                const buildScript = `
-try {
-    app.beginUndoGroup("Build Slate Markers");
-    
-    var sequence = app.project.activeSequence;
-    if (!sequence) {
-        throw new Error("No active sequence found");
-    }
-    
-    var builtCount = 0;
-    var currentTimeTicks = 0;
-    var ticksPerSecond = 254016000000;
-    var slateDuration = 5 * ticksPerSecond;
-    var blackDuration = 5 * ticksPerSecond;
-    
-    // Create markers for ${itemCount} slates
-    for (var i = 0; i < ${itemCount}; i++) {
-        var markerName = "SLATE_" + (i + 1);
-        var markerComment = "Slate Builder Generated";
-        
-        try {
-            if (sequence.markers) {
-                var marker = sequence.markers.createMarker(currentTimeTicks);
-                if (marker) {
-                    marker.name = markerName;
-                    marker.comments = markerComment;
-                    marker.setColorByIndex(2); // Green
-                }
-            }
-            currentTimeTicks += slateDuration + blackDuration;
-            builtCount++;
-        } catch (markerError) {
-            // Continue with other markers
-        }
-    }
-    
-    app.endUndoGroup();
-    JSON.stringify({success: true, slatesBuilt: builtCount});
-    
-} catch (error) {
-    try { app.endUndoGroup(); } catch(e) {}
-    JSON.stringify({success: false, error: error.toString()});
-}
-                `;
-                
-                this.cs.evalScript(buildScript, (result) => {
+                this.cs.evalScript(`sb_fallbackBuildMarkers(${itemCount})`, (result) => {
                     console.log('Build script result:', result);
                     
                     try {
@@ -933,12 +1369,7 @@ try {
                             reject(new Error(response.error));
                         }
                     } catch (e) {
-                        // Try to extract meaningful error from result
-                        if (result === 'EvalScript error.') {
-                            reject(new Error('ExtendScript execution failed - check that Premiere Pro is running with a project open'));
-                        } else {
-                            reject(new Error(`Script execution failed: ${result}`));
-                        }
+                        reject(new Error(result === 'EvalScript error.' ? 'ExtendScript execution failed - check that Premiere Pro is running with a project open' : `Script execution failed: ${result}`));
                     }
                 });
             });
@@ -1001,9 +1432,9 @@ try {
     }
     
     loadExistingLogo() {
-        // Simplified - would need more complex logic to extract from MOGRT
-        console.log('Logo loading feature disabled - requires MOGRT template integration');
-        this.showMessage('Logo loading from MOGRT not implemented yet', 'info');
+        // Logo loading from MOGRT template - placeholder for future enhancement
+        console.log('Logo loading feature - using default settings');
+        // Removed prominent message to avoid confusion
     }
     
     loadMOGRTDefaults() {
@@ -1213,6 +1644,262 @@ try {
         window.runTests = () => {
             return this.testRunner.runAllTests();
         };
+    }
+    
+    addExtendScriptTest() {
+        // Add a test button temporarily for debugging
+        const testButton = document.createElement('button');
+        testButton.textContent = 'Test ExtendScript';
+        testButton.style.backgroundColor = '#ff6b6b';
+        testButton.style.margin = '5px';
+        testButton.onclick = () => this.testExtendScript();
+        
+        // Add it after the main buttons
+        const controls = document.querySelector('.controls');
+        if (controls) {
+            controls.appendChild(testButton);
+        }
+    }
+    
+    testExtendScript() {
+        console.log('Testing ExtendScript access...');
+        this.showMessage('Testing ExtendScript...', 'info');
+        
+        try {
+            // Wait for CEP to be fully ready
+            if (!window.__adobe_cep__) {
+                console.log('window.__adobe_cep__ not available yet, waiting...');
+                setTimeout(() => this.testExtendScript(), 1000);
+                return;
+            }
+            
+            // Check if CSInterface is available
+            if (!this.cs) {
+                this.showMessage('❌ CSInterface not initialized', 'error');
+                return;
+            }
+            
+            // First, manually load JSX files with correct escaping
+            const cs = this.cs;
+            const jsxDir = cs.getSystemPath(cs.SystemPath.EXTENSION) + "/jsx/";
+            const escapePath = (path) => path.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+            
+            console.log('Manual JSX loading test...');
+            console.log('JSX directory:', jsxDir);
+            
+            const safePath = escapePath(jsxDir + "buildSlates.jsx");
+            console.log('Safe path:', safePath);
+            
+            cs.evalScript(`$.evalFile("${safePath}")`, (loadResult) => {
+                console.log('Manual buildSlates.jsx load:', loadResult);
+                
+                // Now test if function exists
+                cs.evalScript('typeof buildSlatesInTimeline', (typeResult) => {
+                    console.log('buildSlatesInTimeline type after manual load:', typeResult);
+                    if (typeResult === 'function') {
+                        this.showMessage('✅ JSX manually loaded - function available!', 'success');
+                    } else {
+                        this.showMessage('❌ Function still missing after manual load', 'error');
+                    }
+                });
+            });
+        } catch (error) {
+            console.error('testExtendScript error:', error);
+            this.showMessage('❌ Test error: ' + error.message, 'error');
+        }
+        
+        // Check CEP availability at different levels
+        console.log('window.__adobe_cep__ exists:', !!window.__adobe_cep__);
+        console.log('CSInterface constructor exists:', typeof CSInterface);
+        console.log('this.cs exists:', !!this.cs);
+        console.log('this.cs.evalScript type:', typeof (this.cs && this.cs.evalScript));
+        
+        // Test direct CEP API access
+        if (window.__adobe_cep__.getAPIVersion) {
+            const apiVersion = window.__adobe_cep__.getAPIVersion();
+            console.log('Direct CEP API Version:', apiVersion);
+            this.showMessage('Direct CEP API: ' + apiVersion, 'info');
+        } else {
+            console.log('window.__adobe_cep__.getAPIVersion not available');
+            this.showMessage('Direct CEP API: getAPIVersion not available', 'error');
+        }
+        
+        // First check if CSInterface is available
+        if (!this.cs || typeof this.cs.evalScript !== 'function') {
+            this.showMessage('❌ CSInterface not available', 'error');
+            console.log('CEP Debug Info:');
+            console.log('- window.__adobe_cep__:', !!window.__adobe_cep__);
+            console.log('- CSInterface type:', typeof CSInterface);
+            return;
+        }
+        
+        console.log('CSInterface available, testing...');
+        
+        // Check if we can access CEP properties
+        try {
+            const hostEnvironment = this.cs.getHostEnvironment();
+            console.log('Host environment:', hostEnvironment);
+            this.showMessage('Host: ' + (hostEnvironment ? hostEnvironment.appName : 'Unknown'), 'info');
+        } catch (e) {
+            console.log('Host environment error:', e);
+            this.showMessage('Host env error: ' + e.message, 'error');
+        }
+        
+        // Test 1: Proper ExtendScript engine test (no JSX needed)
+        console.log('Testing ExtendScript engine sanity...');
+        this.cs.evalScript('try{ (1+1).toString(); }catch(e){ "ERR:"+e }', (result) => {
+            console.log('ES sanity check result:', result);
+            if (result === '2') {
+                this.showMessage('✅ ExtendScript engine working', 'success');
+                this.testAppAccess();
+            } else {
+                this.showMessage('❌ ExtendScript engine failed: ' + result, 'error');
+                this.checkCEPSetup();
+            }
+        });
+    }
+    
+    testAppAccess() {
+        // Test 2: App DOM probe
+        console.log('Testing Premiere Pro app access...');
+        this.cs.evalScript('try{ app.project ? "PPro OK" : "No project"; }catch(e){ "ERR:"+e }', (result) => {
+            console.log('App access result:', result);
+            if (result === 'PPro OK' || result === 'No project') {
+                this.showMessage('✅ Premiere Pro app access working: ' + result, 'success');
+                this.testJSXLoading();
+            } else {
+                this.showMessage('❌ App access failed: ' + result, 'error');
+                this.checkCEPSetup();
+            }
+        });
+    }
+    
+    testJSXLoading() {
+        // Test 3: Load JSX files properly
+        console.log('Testing JSX file loading...');
+        const cs = this.cs;
+        const jsxDir = cs.getSystemPath(cs.SystemPath.EXTENSION) + "/jsx/";
+        const testJsx = jsxDir + "test.jsx";
+        const esc = s => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        
+        console.log('JSX path:', testJsx);
+        
+        cs.evalScript(`$.evalFile("${esc(testJsx)}")`, (result) => {
+            console.log('JSX load result:', result);
+            if (result === 'undefined' || result === '') {
+                // JSX loaded successfully (no return value is normal)
+                this.showMessage('✅ JSX files loaded', 'success');
+                this.testJSXFunction();
+            } else {
+                this.showMessage('❌ JSX load failed: ' + result, 'error');
+            }
+        });
+    }
+    
+    testJSXFunction() {
+        // Test 4: Call JSX function
+        console.log('Testing JSX function call...');
+        this.cs.evalScript('try{ testJSX(); }catch(e){ "ERR:"+e }', (result) => {
+            console.log('JSX function result:', result);
+            if (result && result.includes('"ok":true')) {
+                this.showMessage('✅ JSX functions working!', 'success');
+            } else {
+                this.showMessage('❌ JSX function failed: ' + result, 'error');
+            }
+        });
+    }
+    
+    tryAlternativeTest() {
+        console.log('Trying alternative ExtendScript test...');
+        
+        // Try without parameters first
+        this.cs.evalScript('$.writeln("Test from CEP"); "success"', (result) => {
+            console.log('Alternative test result:', result);
+            if (result && result !== "EvalScript error.") {
+                this.showMessage('✅ Alternative ExtendScript working: ' + result, 'success');
+            } else {
+                this.showMessage('❌ All ExtendScript tests failed', 'error');
+                this.suggestSolutions();
+            }
+        });
+    }
+    
+    suggestSolutions() {
+        const suggestions = [
+            '1. Check if Premiere Pro supports CEP extensions',
+            '2. Try enabling legacy CEP support',
+            '3. Verify Premiere Pro version (needs 24.0+)',
+            '4. Check system security settings'
+        ];
+        
+        this.showMessage('💡 Try: ' + suggestions.join(' | '), 'info');
+    }
+    
+    checkExtendScriptPermissions() {
+        console.log('Checking ExtendScript permissions...');
+        
+        // Try direct CEP access first
+        if (window.__adobe_cep__) {
+            console.log('Direct CEP API test:');
+            
+            // List all available CEP methods
+            const cepMethods = Object.getOwnPropertyNames(window.__adobe_cep__);
+            console.log('Available CEP methods:', cepMethods);
+            
+            // Test direct evalScript
+            try {
+                window.__adobe_cep__.evalScript('1 + 1', (result) => {
+                    console.log('Direct CEP evalScript result:', result);
+                    if (result === '2') {
+                        this.showMessage('✅ Direct CEP evalScript works!', 'success');
+                    } else {
+                        this.showMessage('❌ Direct CEP evalScript failed: ' + result, 'error');
+                    }
+                });
+            } catch (e) {
+                console.log('Direct CEP evalScript error:', e);
+                this.showMessage('❌ Direct CEP evalScript threw error: ' + e.message, 'error');
+            }
+            
+            // Check API version
+            try {
+                const version = window.__adobe_cep__.getAPIVersion ? window.__adobe_cep__.getAPIVersion() : 'Method not available';
+                console.log('Direct CEP API Version:', version);
+                this.showMessage('🔍 Direct CEP API Version: ' + version, 'info');
+            } catch (e) {
+                console.log('CEP getAPIVersion error:', e);
+            }
+        } else {
+            this.showMessage('❌ window.__adobe_cep__ not available', 'error');
+        }
+        
+        // Common causes of "EvalScript error."
+        const permissionChecks = [
+            'Check: Window > Extensions > Manage Extensions',
+            'Check: Preferences > General > Enable CEP Extensions',
+            'Check: System Preferences > Security & Privacy',
+            'Try: Restart Premiere Pro as Administrator',
+            'Check: macOS Gatekeeper blocking extension'
+        ];
+        
+        this.showMessage('🔒 ExtendScript diagnosis complete. ' + permissionChecks.join(' | '), 'info');
+    }
+    
+    checkCEPSetup() {
+        console.log('Checking CEP setup...');
+        
+        const setupChecks = [
+            '1. Check: com.adobe.CSXS.12 PlayerDebugMode=1',
+            '2. Verify: <Host Name="PPRO" Version="[25.0,99.9]"/>',  
+            '3. Check: <RequiredRuntime Name="CSXS" Version="12.0"/>',
+            '4. Use latest CSInterface.js/Vulcan.js',
+            '5. Check CEP logs for actual error'
+        ];
+        
+        this.showMessage('🔧 CEP Setup Issues: ' + setupChecks.join(' | '), 'error');
+        
+        // Check CEP logs
+        this.showMessage('📋 Check CEP logs at: ~/Library/Logs/CSXS/CEPHtmlEngine12-PPRO-25.3.0-com.slatebuilder.panel.log', 'info');
     }
 }
 

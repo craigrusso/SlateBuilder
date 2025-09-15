@@ -2,7 +2,7 @@
   "id": "com.slate.builder",
   "name": "Slate Builder", 
   "version": "1.0.0",
-  "main": "index.html",
+  "main": "main.js",
   "manifestVersion": 5,
   "host": [
     {
