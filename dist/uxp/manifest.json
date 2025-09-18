@@ -1,0 +1,40 @@
+{
+  "id": "com.slate.builder",
+  "name": "Slate Builder", 
+  "version": "1.0.0",
+  "main": "main.js",
+  "manifestVersion": 5,
+  "host": [
+    {
+      "app": "premierepro",
+      "minVersion": "25.0.0",
+      "data": {
+        "apiVersion": 2
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "slate-builder-panel",
+      "label": {
+        "default": "Slate Builder"
+      }
+    }
+  ],
+  "permissions": {
+    "localFileSystem": "fullAccess",
+    "clipboard": "readAndWrite",
+    "webview": {
+      "allow": "yes",
+      "domains": ["*"]
+    },
+    "ipc": {
+      "enablePluginCommunication": true
+    }
+  },
+  "requiredPermissions": {
+    "localFileSystem": "fullAccess",
+    "allowCodeGenerationFromStrings": true
+  }
+}
