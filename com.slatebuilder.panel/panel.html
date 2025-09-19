@@ -106,6 +106,57 @@
             margin-top: 16px;
             flex-wrap: wrap;
         }
+
+        .timeline-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .timeline-controls small {
+            color: #7a7a7a;
+            font-size: 10px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-size: 11px;
+            color: #b8b8b8;
+        }
+
+        .input-group span {
+            font-weight: 500;
+        }
+
+        .input-group input {
+            background: #1a1a1a;
+            border: 2px solid #404040;
+            border-radius: 6px;
+            padding: 8px 10px;
+            color: #e8e8e8;
+            font-size: 12px;
+            outline: none;
+        }
+
+        .input-group input:focus {
+            border-color: #00a8ff;
+        }
+
+        .timing-row {
+            display: flex;
+            gap: 12px;
+        }
+
+        .input-group.small {
+            flex: 1;
+        }
+
+        .diagnostics-highlight {
+            box-shadow: 0 0 0 2px #00a8ff inset;
+            transition: box-shadow 0.3s ease;
+        }
         
         button {
             background: linear-gradient(135deg, #00a8ff 0%, #0078d4 100%);
@@ -436,6 +487,34 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                         <button id="diagToggleTopBtn" class="small-btn" style="min-width:auto; padding:8px 10px; background:#555;">Diagnostics</button>
                     </div>
                     <div id="messageArea"></div>
+                </div>
+            </div>
+
+            
+
+            <!-- Timeline Placement -->
+            <div class="section">
+                <div class="section-header">Timeline Placement</div>
+                <div class="section-content timeline-controls">
+                    <label class="input-group" for="firstSlateTime">
+                        <span>First Slate Timecode</span>
+                        <input type="text" id="firstSlateTime" value="00;59;50;00" placeholder="HH;MM;SS;FF">
+                    </label>
+                    <label class="input-group" for="slateInterval">
+                        <span>Slate Spacing (minutes)</span>
+                        <input type="number" id="slateInterval" min="1" max="60" value="1" step="1">
+                    </label>
+                    <div class="timing-row">
+                        <label class="input-group small" for="slateDurationSeconds">
+                            <span>Slate Duration (sec)</span>
+                            <input type="number" id="slateDurationSeconds" min="1" max="60" value="5" step="1">
+                        </label>
+                        <label class="input-group small" for="blackDurationSeconds">
+                            <span>Black Duration (sec)</span>
+                            <input type="number" id="blackDurationSeconds" min="0" max="120" value="5" step="1">
+                        </label>
+                    </div>
+                    <small>Defaults place the first slate at 00;59;50;00 and subsequent slates one minute apart.</small>
                 </div>
             </div>
 
