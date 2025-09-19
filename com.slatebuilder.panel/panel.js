@@ -12,6 +12,8 @@ class SlateBuilderCEP {
         this.defaultLogoDataURI = null;
         this.embeddedLogoInfo = null;
         this.latestDiagnosticsLog = '';
+        this.sequenceTimingInfo = null;
+        this.defaultFirstSlateTimecode = '00;59;50;00';
         
         // Wait for CEP to be available before initializing CSInterface
         this.waitForCEP().then(() => {
@@ -73,6 +75,7 @@ class SlateBuilderCEP {
                     this.jsxReady = true;
                     console.log('✅ JSX files injected successfully (primary method)');
                     this.showMessage('JSX functions loaded successfully', 'success');
+                    this.syncTimelineDefaultsFromSequence();
                 })
                 .catch(async (error) => {
                     console.warn('File injection failed, trying direct function injection:', error);
@@ -81,6 +84,7 @@ class SlateBuilderCEP {
                         this.jsxReady = true;
                         console.log('✅ Critical functions injected directly (fallback)');
                         this.showMessage('JSX functions loaded (limited mode)', 'info');
+                        this.syncTimelineDefaultsFromSequence();
                     } catch (e) {
                         console.warn('Direct injection failed, trying robust loader:', e);
                         try {
@@ -88,6 +92,7 @@ class SlateBuilderCEP {
                             this.jsxReady = true;
                             console.log('✅ JSX files loaded via robust loader (last resort)');
                             this.showMessage('JSX functions loaded (compatibility mode)', 'info');
+                            this.syncTimelineDefaultsFromSequence();
                         } catch (e2) {
                             console.error('All JSX loading methods failed:', e2);
                             this.showMessage('JSX load failed. Extension will run in limited mode.', 'error');
@@ -643,35 +648,57 @@ function testJSX() {
         // Position X slider
         const posXSlider = document.getElementById('positionX');
         const posXValue = document.getElementById('posXValue');
-        posXSlider.oninput = () => {
-            posXValue.textContent = posXSlider.value;
-            this.updatePreview();
-        };
+        if (posXSlider) {
+            posXSlider.oninput = () => {
+                if (posXValue) {
+                    posXValue.textContent = posXSlider.value;
+                }
+                this.updatePreview();
+            };
+        } else {
+            console.warn('positionX slider not found; skipping binding');
+        }
         
         // Position Y slider  
         const posYSlider = document.getElementById('positionY');
         const posYValue = document.getElementById('posYValue');
-        posYSlider.oninput = () => {
-            posYValue.textContent = posYSlider.value;
-            this.updatePreview();
-        };
+        if (posYSlider) {
+            posYSlider.oninput = () => {
+                if (posYValue) {
+                    posYValue.textContent = posYSlider.value;
+                }
+                this.updatePreview();
+            };
+        } else {
+            console.warn('positionY slider not found; skipping binding');
+        }
         
         // Scale slider
         const scaleSlider = document.getElementById('scale');
         const scaleValue = document.getElementById('scaleValue');
-        scaleSlider.oninput = () => {
-            scaleValue.textContent = scaleSlider.value + '%';
-            this.updatePreview();
-        };
+        if (scaleSlider) {
+            scaleSlider.oninput = () => {
+                if (scaleValue) {
+                    scaleValue.textContent = scaleSlider.value + '%';
+                }
+                this.updatePreview();
+            };
+        } else {
+            console.warn('scale slider not found; skipping binding');
+        }
     }
     
     initializeColorPickers() {
         ['titleColor', 'musicColor', 'dateColor'].forEach(colorId => {
             const colorPicker = document.getElementById(colorId);
-            colorPicker.onchange = () => {
-                this.updatePreview();
-                this.showMessage(`${colorId} updated to ${colorPicker.value}`, 'info');
-            };
+            if (colorPicker) {
+                colorPicker.onchange = () => {
+                    this.updatePreview();
+                    this.showMessage(`${colorId} updated to ${colorPicker.value}`, 'info');
+                };
+            } else {
+                console.warn(`Color picker ${colorId} not found; skipping binding`);
+            }
         });
     }
     
@@ -822,6 +849,12 @@ function testJSX() {
                     const lines = content.split('\n').length;
                     const isCSV = content.includes(',');
                     this.showMessage(`Loaded ${file.name}: ${lines} lines (${isCSV ? 'CSV' : 'TXT'} format)`, 'success');
+                    
+                    // Auto-parse the imported data
+                    setTimeout(() => {
+                        this.parseInput();
+                        this.showMessage(`✅ Data parsed automatically from ${file.name}`, 'success');
+                    }, 100);
                 };
                 reader.readAsText(file);
             }
@@ -941,6 +974,83 @@ function testJSX() {
         if (btnReadLog) btnReadLog.onclick = () => this.readCEPLog();
         if (btnBackTop) btnBackTop.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
         if (btnClear) btnClear.onclick = () => this.clearDiag();
+    }
+
+    syncTimelineDefaultsFromSequence() {
+        try {
+            if (!this.cs) {
+                return;
+            }
+            const request = `\
+                (function(){\n\
+                    try {\n\
+                        if (typeof getActiveSequenceTiming === 'function') {\n\
+                            return getActiveSequenceTiming();\n\
+                        }\n\
+                        return JSON.stringify({success:false,error:'getActiveSequenceTiming unavailable'});\n\
+                    } catch (e) {\n\
+                        return JSON.stringify({success:false,error:String(e)});\n\
+                    }\n\
+                })();`;
+
+            this.cs.evalScript(request, (result) => {
+                if (!result || result === 'EvalScript error.') {
+                    console.warn('Sequence timing request failed:', result);
+                    return;
+                }
+                let info;
+                try {
+                    info = JSON.parse(result);
+                } catch (parseError) {
+                    console.warn('Unable to parse sequence timing result:', result, parseError);
+                    return;
+                }
+
+                if (!info || info.success !== true) {
+                    if (info && info.error) {
+                        console.warn('Sequence timing unavailable:', info.error);
+                    }
+                    return;
+                }
+
+                console.log('Sequence timing info:', info);
+                this.sequenceTimingInfo = info;
+
+                const firstSlateInput = document.getElementById('firstSlateTime');
+                if (firstSlateInput) {
+                    const current = (firstSlateInput.value || '').trim();
+                    const normalizedCurrent = current.replace(/;/g, ':');
+                    const defaultNormalized = this.defaultFirstSlateTimecode.replace(/;/g, ':');
+                    if (!normalizedCurrent || normalizedCurrent === defaultNormalized) {
+                        const preferred = info.sequenceStartTimecodeDisplay || info.sequenceStartTimecode || this.defaultFirstSlateTimecode;
+                        if (preferred) {
+                            firstSlateInput.value = preferred;
+                        }
+                    }
+                }
+
+                const helpEl = document.getElementById('timelinePlacementHelp');
+                if (helpEl) {
+                    const seqLabel = info.sequenceName ? `Sequence "${info.sequenceName}"` : 'Active sequence';
+                    const startTc = info.sequenceStartTimecodeDisplay || info.sequenceStartTimecode;
+                    const ticksPerSecondValue = typeof info.ticksPerSecond === 'number' ? info.ticksPerSecond : 254016000000;
+                    const ticksPerFrameValue = typeof info.ticksPerFrame === 'number' ? info.ticksPerFrame : null;
+                    const frameRateValue = typeof info.frameRate === 'number' ? info.frameRate : null;
+                    const ticksPerSecondText = ticksPerSecondValue.toLocaleString();
+                    const ticksPerFrameText = ticksPerFrameValue ? ticksPerFrameValue.toLocaleString() : '';
+                    let message = `${seqLabel} starts at ${startTc || this.defaultFirstSlateTimecode}.`;
+                    message += ` ${ticksPerSecondText} ticks/second`;
+                    if (ticksPerFrameText) {
+                        const fpsText = frameRateValue ? frameRateValue.toFixed(2).replace(/\.00$/, '') : 'unknown';
+                        message += ` (${ticksPerFrameText} ticks/frame @ ${fpsText} fps)`;
+                    }
+                    message += '. Adjust slate spacing/durations to update offsets.';
+                    helpEl.textContent = message;
+                }
+            });
+        } catch (error) {
+            console.warn('syncTimelineDefaultsFromSequence error:', error);
+        }
     }
 
     diagLog(msg) {
@@ -1437,7 +1547,8 @@ function testJSX() {
         const slateDurationSeconds = Math.max(1, toNumber(timing.slateDurationSeconds, 5));
         const blackDurationSeconds = Math.max(0, toNumber(timing.blackDurationSeconds, 5));
         const intervalMinutes = Math.max(1, Math.round(toNumber(timing.intervalMinutes, 1)));
-        const firstSlateTimecode = (timing.firstSlateTimecode || '00;59;50;00').trim() || '00;59;50;00';
+        const firstSlateTimecodeRaw = timing.firstSlateTimecode || this.defaultFirstSlateTimecode;
+        const firstSlateTimecode = (firstSlateTimecodeRaw || this.defaultFirstSlateTimecode).trim() || this.defaultFirstSlateTimecode;
 
         const customLogo = (templateSettings.logo && templateSettings.logo.storedPath && this.pathExists(templateSettings.logo.storedPath))
             ? templateSettings.logo
@@ -1897,7 +2008,7 @@ function testJSX() {
         };
 
         const timing = {
-            firstSlateTimecode: readString('firstSlateTime', '00;59;50;00'),
+            firstSlateTimecode: readString('firstSlateTime', this.defaultFirstSlateTimecode),
             intervalMinutes: readNumber('slateInterval', 1, { min: 1, max: 120 }),
             slateDurationSeconds: readNumber('slateDurationSeconds', 5, { min: 1, max: 360 }),
             blackDurationSeconds: readNumber('blackDurationSeconds', 5, { min: 0, max: 360 })
@@ -2038,7 +2149,7 @@ function testJSX() {
 
             const firstSlateInput = document.getElementById('firstSlateTime');
             if (firstSlateInput) {
-                firstSlateInput.value = timing.firstSlateTimecode || '00;59;50;00';
+                firstSlateInput.value = timing.firstSlateTimecode || this.defaultFirstSlateTimecode;
             }
 
             const intervalInput = document.getElementById('slateInterval');

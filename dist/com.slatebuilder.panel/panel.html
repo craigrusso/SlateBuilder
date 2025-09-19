@@ -482,7 +482,6 @@
 Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                     <div class="controls">
                         <button id="importBtn">Import CSV</button>
-                        <button id="parseBtn">Parse Data</button>
                         <button id="buildBtn" disabled>Build Slates</button>
                         <button id="diagToggleTopBtn" class="small-btn" style="min-width:auto; padding:8px 10px; background:#555;">Diagnostics</button>
                     </div>
@@ -514,7 +513,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                             <input type="number" id="blackDurationSeconds" min="0" max="120" value="5" step="1">
                         </label>
                     </div>
-                    <small>Defaults place the first slate at 00;59;50;00 and subsequent slates one minute apart.</small>
+                    <small id="timelinePlacementHelp">First slate start timecode. Defaults to the sequence start (00;59;50;00) when available.</small>
                 </div>
             </div>
 

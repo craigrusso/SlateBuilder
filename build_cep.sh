@@ -46,6 +46,15 @@ else
     echo "⚠️ MOGRT template not found at AE_SLATES/BLANK_SLATE.mogrt"
 fi
 
+# Copy tone audio file
+echo "📋 Copying tone audio..."
+if [ -f "com.slatebuilder.panel/tone.wav" ]; then
+    cp com.slatebuilder.panel/tone.wav dist/com.slatebuilder.panel/
+    echo "✅ tone.wav included"
+else
+    echo "⚠️ tone.wav not found at com.slatebuilder.panel/tone.wav"
+fi
+
 # Copy test data files if they exist
 if [ -f dist/com.slatebuilder.panel/test_data.csv ]; then
     echo "✅ Test data already exists"
