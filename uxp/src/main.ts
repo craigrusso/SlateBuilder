@@ -1,43 +1,86 @@
 import React from 'react';
-import ReactDOM from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './ui/App';
-import './assets/ui.css';
 
 declare const require: (module: string) => any;
 
-const { entrypoints } = require('uxp');
+const uxp = require('uxp');
+const { entrypoints, storage } = uxp;
+
+async function injectStyles(document: Document): Promise<void> {
+  if (document.getElementById('slate-builder-styles')) {
+    return;
+  }
+
+  try {
+    const pluginFolder = await storage.localFileSystem.getPluginFolder();
+    const cssEntry = await pluginFolder.getEntry('assets/ui.css');
+    if (cssEntry && typeof cssEntry.read === 'function') {
+      const cssText = await cssEntry.read();
+      const styleElement = document.createElement('style');
+      styleElement.id = 'slate-builder-styles';
+      styleElement.textContent = cssText;
+      document.head.appendChild(styleElement);
+    }
+  } catch (error) {
+    console.warn('[Slate Builder] Failed to inject styles', error);
+  }
+}
+
+interface PanelHost {
+  node?: HTMLElement;
+  panel?: HTMLElement & { menuLabel?: string; document?: Document };
+  document?: Document;
+}
 
 entrypoints.setup({
   panels: {
-    'slate-builder-panel': {
-      menuLabel: 'Slate Builder',
-      create: (document: Document) => {
-        const root = document.createElement('div');
-        root.id = 'slate-builder-root';
-        root.style.width = '100%';
-        root.style.height = '100%';
-        root.style.overflow = 'auto';
+    'slate-builder-panel': (host: PanelHost) => {
+      const panelNode = host?.node ?? host?.panel ?? null;
+      const panelDocument = host?.document
+        ?? host?.panel?.document
+        ?? panelNode?.ownerDocument
+        ?? (typeof document !== 'undefined' ? document : null);
 
-        document.body.appendChild(root);
+      if (!panelDocument) {
+        throw new Error('Unable to locate panel document for Slate Builder');
+      }
 
-        const reactRoot = ReactDOM.createRoot(root);
-        reactRoot.render(React.createElement(App));
+      const root = panelDocument.createElement('div');
+      root.id = 'slate-builder-root';
+      root.style.width = '100%';
+      root.style.height = '100%';
+      root.style.overflow = 'auto';
 
-        return root;
-      },
+      if (host?.panel?.menuLabel) {
+        host.panel.menuLabel = 'Slate Builder';
+      }
 
-      show: (panel: HTMLElement) => {
-        console.log('Slate Builder panel shown');
-      },
+      const mountTarget = panelNode && 'appendChild' in panelNode
+        ? panelNode
+        : panelDocument.body;
 
-      hide: (panel: HTMLElement) => {
-        console.log('Slate Builder panel hidden');
-      },
+      mountTarget.appendChild(root);
 
-      destroy: (panel: HTMLElement) => {
-        const reactRoot = ReactDOM.createRoot(panel);
-        reactRoot.unmount();
-      },
+      injectStyles(panelDocument).catch(console.warn);
+
+      const reactRoot = createRoot(root);
+      reactRoot.render(React.createElement(App));
+
+      return {
+        show: () => {
+          console.log('Slate Builder panel shown');
+        },
+
+        hide: () => {
+          console.log('Slate Builder panel hidden');
+        },
+
+        destroy: () => {
+          reactRoot.unmount();
+          root.remove();
+        },
+      };
     },
   },
 });
@@ -60,13 +103,32 @@ function handleError(error: Error, context: string): void {
   showToast(`${context}: ${error.message}`, 'error');
 }
 
-process.on('uncaughtException', (error: Error) => {
-  handleError(error, 'Uncaught Exception');
-});
+const runtimeProcess: typeof process | undefined = (typeof process !== 'undefined' ? process : undefined);
 
-process.on('unhandledRejection', (reason: any) => {
-  const error = reason instanceof Error ? reason : new Error(String(reason));
-  handleError(error, 'Unhandled Promise Rejection');
-});
+if (runtimeProcess && typeof runtimeProcess.on === 'function') {
+  runtimeProcess.on('uncaughtException', (error: Error) => {
+    handleError(error, 'Uncaught Exception');
+  });
+
+  runtimeProcess.on('unhandledRejection', (reason: any) => {
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    handleError(error, 'Unhandled Promise Rejection');
+  });
+} else {
+  const globalScope: any = typeof globalThis !== 'undefined'
+    ? globalThis
+    : typeof self !== 'undefined'
+      ? self
+      : undefined;
+
+  globalScope?.addEventListener?.('error', (event: ErrorEvent) => {
+    handleError(event.error ?? new Error(event.message), 'Global Error');
+  });
+
+  globalScope?.addEventListener?.('unhandledrejection', (event: PromiseRejectionEvent) => {
+    const error = event.reason instanceof Error ? event.reason : new Error(String(event.reason));
+    handleError(error, 'Unhandled Promise Rejection');
+  });
+}
 
 export { showToast, handleError };

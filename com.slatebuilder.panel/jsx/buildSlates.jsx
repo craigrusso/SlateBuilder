@@ -1,6 +1,8 @@
 var slateBuilderMetadata = "X-SlateBuilder";
 var builtClips = [];
 var cachedMogrtPath = null;
+var cachedBarsAndToneItem = null;
+var barsAndToneMissingLogged = false;
 
 function getActiveSequenceOrThrow() {
     if (!app.project || !app.project.activeSequence) {
@@ -13,25 +15,422 @@ function ticksPerSecond() {
     return 254016000000;
 }
 
+function getSequenceFromContext(sequence) {
+    if (sequence) {
+        return sequence;
+    }
+    try {
+        if (app && app.project && app.project.activeSequence) {
+            return app.project.activeSequence;
+        }
+    } catch (_) {}
+    return null;
+}
+
+function ensureSlateBuilderBin() {
+    try {
+        if (!app || !app.project || !app.project.rootItem) {
+            return null;
+        }
+        var root = app.project.rootItem;
+        var targetName = 'Slate Builder Assets';
+        try {
+            if (root.children && typeof root.children.numItems !== 'undefined') {
+                for (var i = 0; i < root.children.numItems; i++) {
+                    var child = root.children[i];
+                    if (child && child.name === targetName) {
+                        return child;
+                    }
+                }
+            }
+        } catch (_) {}
+
+        if (root.createBin) {
+            var bin = root.createBin(targetName);
+            if (bin) {
+                $.writeln('Created Slate Builder asset bin: ' + targetName);
+                return bin;
+            }
+        }
+        if (app.project.createBin) {
+            var created = app.project.createBin(targetName);
+            if (created) {
+                $.writeln('Created Slate Builder asset bin via project.createBin');
+                return created;
+            }
+        }
+    } catch (binError) {
+        $.writeln('ensureSlateBuilderBin error: ' + binError.toString());
+    }
+    return null;
+}
+
+function getSequenceVideoInfo(sequence) {
+    var seq = getSequenceFromContext(sequence);
+    var info = {
+        width: 1920,
+        height: 1080,
+        pixelAspect: 1.0,
+        frameRate: detectSequenceFrameRate(seq)
+    };
+
+    if (!seq) {
+        return info;
+    }
+
+    try {
+        if (typeof seq.frameSizeHorizontal !== 'undefined') {
+            var horiz = Number(seq.frameSizeHorizontal);
+            if (!isNaN(horiz) && horiz > 0) {
+                info.width = Math.round(horiz);
+            }
+        }
+        if (typeof seq.frameSizeVertical !== 'undefined') {
+            var vert = Number(seq.frameSizeVertical);
+            if (!isNaN(vert) && vert > 0) {
+                info.height = Math.round(vert);
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (typeof settings.videoFrameWidth !== 'undefined') {
+                    var settingWidth = Number(settings.videoFrameWidth);
+                    if (!isNaN(settingWidth) && settingWidth > 0) {
+                        info.width = Math.round(settingWidth);
+                    }
+                } else if (typeof settings.frameWidth !== 'undefined') {
+                    var fallbackWidth = Number(settings.frameWidth);
+                    if (!isNaN(fallbackWidth) && fallbackWidth > 0) {
+                        info.width = Math.round(fallbackWidth);
+                    }
+                }
+
+                if (typeof settings.videoFrameHeight !== 'undefined') {
+                    var settingHeight = Number(settings.videoFrameHeight);
+                    if (!isNaN(settingHeight) && settingHeight > 0) {
+                        info.height = Math.round(settingHeight);
+                    }
+                } else if (typeof settings.frameHeight !== 'undefined') {
+                    var fallbackHeight = Number(settings.frameHeight);
+                    if (!isNaN(fallbackHeight) && fallbackHeight > 0) {
+                        info.height = Math.round(fallbackHeight);
+                    }
+                }
+
+                if (typeof settings.pixelAspectRatio !== 'undefined') {
+                    var par = Number(settings.pixelAspectRatio);
+                    if (!isNaN(par) && par > 0) {
+                        info.pixelAspect = par;
+                    }
+                } else if (typeof settings.videoPixelAspect !== 'undefined') {
+                    var parAlt = Number(settings.videoPixelAspect);
+                    if (!isNaN(parAlt) && parAlt > 0) {
+                        info.pixelAspect = parAlt;
+                    }
+                }
+
+                if (typeof settings.frameRate === 'number' && settings.frameRate > 0) {
+                    info.frameRate = settings.frameRate;
+                }
+            }
+        }
+    } catch (settingsError) {
+        $.writeln('getSequenceVideoInfo settings error: ' + settingsError.toString());
+    }
+
+    if (!info.pixelAspect || info.pixelAspect <= 0) {
+        info.pixelAspect = 1.0;
+    }
+
+    return info;
+}
+
+function detectSequenceFrameRate(sequence) {
+    var seq = getSequenceFromContext(sequence);
+    var fallbackRate = 30;
+    if (!seq) {
+        return fallbackRate;
+    }
+
+    try {
+        var tb = Number(seq.timebase);
+        if (!isNaN(tb) && tb > 0) {
+            return tb;
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (typeof settings.videoFrameRate === 'number' && settings.videoFrameRate > 0) {
+                    return settings.videoFrameRate;
+                }
+                if (typeof settings.videoFrameRate === 'string') {
+                    var parsedRate = Number(settings.videoFrameRate);
+                    if (!isNaN(parsedRate) && parsedRate > 0) {
+                        return parsedRate;
+                    }
+                }
+                if (typeof settings.frameRate === 'number' && settings.frameRate > 0) {
+                    return settings.frameRate;
+                }
+            }
+        }
+    } catch (_) {}
+
+    return fallbackRate;
+}
+
+function stringIndicatesDropFrame(value) {
+    if (typeof value === 'undefined' || value === null) {
+        return false;
+    }
+    try {
+        var str = String(value).toLowerCase();
+        if (str.indexOf('drop') !== -1) {
+            return true;
+        }
+        if (str.indexOf('df') !== -1) {
+            return true;
+        }
+    } catch (_) {}
+    return false;
+}
+
+function detectDropFrame(sequence, originalTimecode) {
+    if (originalTimecode && originalTimecode.indexOf(';') !== -1) {
+        return true;
+    }
+
+    var seq = getSequenceFromContext(sequence);
+    if (!seq) {
+        return false;
+    }
+
+    try {
+        if (typeof seq.videoDisplayFormat !== 'undefined') {
+            var format = seq.videoDisplayFormat;
+            if (stringIndicatesDropFrame(format)) {
+                return true;
+            }
+            if (typeof format === 'number') {
+                if (format === 101 || format === 102 || format === 123) {
+                    return true;
+                }
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.displayFormat && stringIndicatesDropFrame(seq.displayFormat)) {
+            return true;
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (stringIndicatesDropFrame(settings.videoDisplayFormat) ||
+                    stringIndicatesDropFrame(settings.timeDisplay) ||
+                    stringIndicatesDropFrame(settings.dropFrame)) {
+                    return true;
+                }
+                if (typeof settings.dropFrame === 'boolean') {
+                    return settings.dropFrame;
+                }
+            }
+        }
+    } catch (_) {}
+
+    return false;
+}
+
+function getFpsFrameCount(frameRate) {
+    var rounded = Math.round(frameRate);
+    if (rounded === 23) {
+        rounded = 24;
+    }
+    if (rounded === 29) {
+        rounded = 30;
+    }
+    if (rounded === 59) {
+        rounded = 60;
+    }
+    if (rounded <= 0) {
+        rounded = 30;
+    }
+    return rounded;
+}
+
+function framesFromTimecodeComponents(hours, minutes, seconds, frames, frameRate, dropFrame) {
+    var frameRateCount = getFpsFrameCount(frameRate);
+    var totalFrames = (hours * 3600 * frameRateCount) + (minutes * 60 * frameRateCount) + (seconds * frameRateCount) + frames;
+
+    if (dropFrame && (Math.abs(frameRate - 29.97) < 0.02 || Math.abs(frameRate - 59.94) < 0.02)) {
+        var dropFramesPerMinute = (Math.abs(frameRate - 29.97) < 0.02) ? 2 : 4;
+        var minutesElapsed = hours * 60 + minutes;
+        var droppedFrames = dropFramesPerMinute * (minutesElapsed - Math.floor(minutesElapsed / 10));
+        totalFrames -= droppedFrames;
+    }
+
+    return totalFrames;
+}
+
+function componentsFromFrames(totalFrames, frameRate, dropFrame) {
+    var frameRateCount = getFpsFrameCount(frameRate);
+    var workingFrames = totalFrames;
+
+    if (dropFrame && (Math.abs(frameRate - 29.97) < 0.02 || Math.abs(frameRate - 59.94) < 0.02)) {
+        var dropFramesPerMinute = (Math.abs(frameRate - 29.97) < 0.02) ? 2 : 4;
+        var framesPerMinute = (frameRateCount * 60) - dropFramesPerMinute;
+        var framesPerTenMinutes = (frameRateCount * 600) - (dropFramesPerMinute * 9);
+
+        var tenMinuteBlocks = Math.floor(workingFrames / framesPerTenMinutes);
+        var remainingFrames = workingFrames % framesPerTenMinutes;
+
+        workingFrames = tenMinuteBlocks * frameRateCount * 600;
+
+        if (remainingFrames >= framesPerMinute) {
+            var additionalMinutes = Math.floor((remainingFrames + dropFramesPerMinute) / (frameRateCount * 60));
+            var frameInMinute = (remainingFrames + dropFramesPerMinute) % (frameRateCount * 60);
+            workingFrames += additionalMinutes * frameRateCount * 60;
+            if (additionalMinutes > 0 && frameInMinute < dropFramesPerMinute) {
+                workingFrames += dropFramesPerMinute;
+            } else {
+                workingFrames += frameInMinute;
+            }
+        } else {
+            workingFrames += remainingFrames;
+        }
+    }
+
+    var hours = Math.floor(workingFrames / (frameRateCount * 3600));
+    var minutes = Math.floor((workingFrames % (frameRateCount * 3600)) / (frameRateCount * 60));
+    var seconds = Math.floor((workingFrames % (frameRateCount * 60)) / frameRateCount);
+    var frames = workingFrames % frameRateCount;
+
+    return {
+        hours: hours,
+        minutes: minutes,
+        seconds: seconds,
+        frames: frames
+    };
+}
+
+function getSequenceZeroPointTicks(sequence) {
+    var seq = getSequenceFromContext(sequence);
+    if (!seq) {
+        return 0;
+    }
+
+    try {
+        if (seq.zeroPoint && typeof seq.zeroPoint.ticks !== 'undefined') {
+            var zeroPointTicks = Number(seq.zeroPoint.ticks);
+            if (!isNaN(zeroPointTicks)) {
+                return zeroPointTicks;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.startTime && typeof seq.startTime.ticks !== 'undefined') {
+            var startTicks = Number(seq.startTime.ticks);
+            if (!isNaN(startTicks)) {
+                return startTicks;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (typeof settings.videoDisplayStartTime === 'number') {
+                    var seconds = settings.videoDisplayStartTime;
+                    if (!isNaN(seconds)) {
+                        return Math.round(seconds * ticksPerSecond());
+                    }
+                } else if (typeof settings.videoDisplayStartTime === 'string') {
+                    var startString = settings.videoDisplayStartTime;
+                    var numericMatch = Number(startString);
+                    if (!isNaN(numericMatch) && startString === String(numericMatch)) {
+                        return Math.round(numericMatch * ticksPerSecond());
+                    }
+                    try {
+                        return rawTimecodeStringToTicks(startString, seq);
+                    } catch (_) {}
+                }
+                if (typeof settings.zeroPoint === 'number') {
+                    var zeroSeconds = settings.zeroPoint;
+                    if (!isNaN(zeroSeconds)) {
+                        return Math.round(zeroSeconds * ticksPerSecond());
+                    }
+                }
+            }
+        }
+    } catch (_) {}
+
+    return 0;
+}
+
+function rawTimecodeStringToTicks(timecode, sequence) {
+    var sanitized = sanitizeTimecodeString(timecode);
+    var parts = sanitized.split(':');
+    if (parts.length !== 4) {
+        throw new Error("Invalid timecode format: " + timecode);
+    }
+
+    var hours = parseInt(parts[0], 10);
+    var minutes = parseInt(parts[1], 10);
+    var seconds = parseInt(parts[2], 10);
+    var frames = parseInt(parts[3], 10);
+
+    if (isNaN(hours) || isNaN(minutes) || isNaN(seconds) || isNaN(frames)) {
+        throw new Error("Timecode contains non-numeric values: " + timecode);
+    }
+
+    var frameRate = detectSequenceFrameRate(sequence);
+    var dropFrame = detectDropFrame(sequence, timecode);
+    var totalFrames = framesFromTimecodeComponents(hours, minutes, seconds, frames, frameRate, dropFrame);
+    var ticksPerFrame = ticksPerSecond() / frameRate;
+    if (ticksPerFrame <= 0) {
+        ticksPerFrame = ticksPerSecond() / 30;
+    }
+    return Math.round(totalFrames * ticksPerFrame);
+}
+
 if (typeof ticksToTime !== 'function') {
     function ticksToTime(ticks) {
-        var sequence = null;
-        try {
-            sequence = app && app.project ? app.project.activeSequence : null;
-        } catch (seqError) {
-            sequence = null;
+        var sequence = getSequenceFromContext();
+        var zeroPointTicks = getSequenceZeroPointTicks(sequence);
+        var frameRate = detectSequenceFrameRate(sequence);
+        var dropFrame = detectDropFrame(sequence, null);
+
+        var numericTicks = Number(ticks);
+        if (isNaN(numericTicks)) {
+            numericTicks = 0;
         }
 
-        var timebase = (sequence && sequence.timebase) ? sequence.timebase : 30;
-        var ticksPerSec = ticksPerSecond();
+        var displayTicks = numericTicks + zeroPointTicks;
+        var ticksPerFrame = ticksPerSecond() / frameRate;
+        if (ticksPerFrame <= 0) {
+            ticksPerFrame = ticksPerSecond() / 30;
+        }
 
-        var totalSeconds = ticks / ticksPerSec;
-        var hours = Math.floor(totalSeconds / 3600);
-        var minutes = Math.floor((totalSeconds % 3600) / 60);
-        var seconds = Math.floor(totalSeconds % 60);
-        var frames = Math.floor((totalSeconds % 1) * timebase);
+        var totalFrames = Math.round(displayTicks / ticksPerFrame);
+        if (totalFrames < 0) {
+            totalFrames = 0;
+        }
 
-        return padZero(hours) + ':' + padZero(minutes) + ':' + padZero(seconds) + ':' + padZero(frames);
+        var components = componentsFromFrames(totalFrames, frameRate, dropFrame);
+        return padZero(components.hours) + ':' + padZero(components.minutes) + ':' +
+               padZero(components.seconds) + ':' + padZero(components.frames);
     }
 }
 
@@ -214,24 +613,18 @@ function setTrackItemTimeRange(clip, startTicks, endTicks) {
 }
 
 function parseTimecodeToTicks(sequence, timecode) {
-    var sanitized = sanitizeTimecodeString(timecode);
-    var parts = sanitized.split(':');
-    if (parts.length !== 4) {
-        throw new Error("Invalid timecode format: " + timecode);
+    var seq = getSequenceFromContext(sequence);
+    var frameRate = detectSequenceFrameRate(seq);
+    var dropFrame = detectDropFrame(seq, timecode);
+    var absoluteTicks = rawTimecodeStringToTicks(timecode, seq);
+    var zeroPoint = getSequenceZeroPointTicks(seq);
+    var relativeTicks = absoluteTicks - zeroPoint;
+    if (relativeTicks < 0) {
+        $.writeln('Requested timecode ' + timecode + ' is before sequence zero; clamping to timeline start.');
+        relativeTicks = 0;
     }
-
-    var hours = parseInt(parts[0], 10);
-    var minutes = parseInt(parts[1], 10);
-    var seconds = parseInt(parts[2], 10);
-    var frames = parseInt(parts[3], 10);
-
-    if (isNaN(hours) || isNaN(minutes) || isNaN(seconds) || isNaN(frames)) {
-        throw new Error("Timecode contains non-numeric values: " + timecode);
-    }
-
-    var timebase = sequence && sequence.timebase ? sequence.timebase : 30;
-    var totalSeconds = (hours * 3600) + (minutes * 60) + seconds + (frames / timebase);
-    return Math.round(totalSeconds * ticksPerSecond());
+    $.writeln('parseTimecodeToTicks: tc=' + timecode + ', fps=' + frameRate + ', drop=' + dropFrame + ', zeroPoint=' + zeroPoint + ', absoluteTicks=' + absoluteTicks + ', relativeTicks=' + relativeTicks + ' (' + ticksToTime(relativeTicks) + ')');
+    return relativeTicks;
 }
 
 function ensurePositiveNumber(value, fallback) {
@@ -516,6 +909,50 @@ function attemptImportMGT(sequence, path, startTicks, videoTrackOffset, audioTra
     return null;
 }
 
+function persistBuildLog(logLines) {
+    try {
+        if (!Folder || !File) {
+            return null;
+        }
+        var documents = null;
+        try {
+            documents = Folder.myDocuments;
+        } catch (_) {
+            documents = null;
+        }
+        if (!documents || !documents.fullName) {
+            return null;
+        }
+
+        var baseFolder = new Folder(documents.fullName + '/SlateBuilder');
+        if (!baseFolder.exists) {
+            try {
+                baseFolder.create();
+            } catch (createError) {
+                $.writeln('persistBuildLog: failed to create folder (' + createError.toString() + ')');
+                return null;
+            }
+        }
+
+        var filePath = baseFolder.fullName + '/last-build-log.txt';
+        var file = new File(filePath);
+        file.encoding = 'UTF8';
+        if (file.open('w')) {
+            try {
+                var text = Array.isArray(logLines) ? logLines.join('\n') : String(logLines);
+                file.write(text);
+            } finally {
+                file.close();
+            }
+            return filePath;
+        }
+        return null;
+    } catch (persistError) {
+        $.writeln('persistBuildLog error: ' + persistError.toString());
+        return null;
+    }
+}
+
 buildSlatesInTimeline = function(dataString) {
     var originalWriteln = $.writeln;
     var logBuffer = [];
@@ -547,7 +984,7 @@ buildSlatesInTimeline = function(dataString) {
         // Note: app.beginUndoGroup is not supported in Premiere Pro ExtendScript
         
         var sequence = activeSequence;
-        
+
         // Resolve MOGRT path without forcing Premiere to re-import it into the project bin
         $.writeln("Looking for MOGRT with path: " + (providedMogrtPath || "auto-detect"));
         var mogrtPath = resolveMogrtPath(providedMogrtPath);
@@ -572,6 +1009,52 @@ buildSlatesInTimeline = function(dataString) {
         
         if (!sequence.videoTracks || sequence.videoTracks.numTracks === 0 || !sequence.videoTracks[0]) {
             throw new Error("No video track available");
+        }
+
+        try {
+            var seqFrameRate = detectSequenceFrameRate(sequence);
+            var seqDrop = detectDropFrame(sequence, null);
+            var zeroPointReport = getSequenceZeroPointTicks(sequence);
+            $.writeln('Sequence diagnostics: timebase=' + sequence.timebase + ', fps=' + seqFrameRate + ', drop=' + seqDrop + ', zeroPointTicks=' + zeroPointReport + ', videoDisplayFormat=' + sequence.videoDisplayFormat);
+            try {
+                if (sequence.startTime && typeof sequence.startTime.ticks !== 'undefined') {
+                    $.writeln('Sequence startTime.ticks=' + sequence.startTime.ticks);
+                }
+            } catch (_) {}
+            try {
+                if (sequence.zeroPoint && typeof sequence.zeroPoint.ticks !== 'undefined') {
+                    $.writeln('Sequence zeroPoint.ticks=' + sequence.zeroPoint.ticks);
+                }
+            } catch (_) {}
+            try {
+                if (sequence.getSettings) {
+                    var seqSettings = sequence.getSettings();
+                    if (seqSettings) {
+                        var keys = [];
+                        for (var key in seqSettings) {
+                            try {
+                                keys.push(key);
+                            } catch (_) {}
+                        }
+                        if (keys.length > 0) {
+                            $.writeln('Sequence settings keys: ' + keys.join(','));
+                        }
+                        if (seqSettings.videoDisplayStartTime) {
+                            $.writeln('Settings.videoDisplayStartTime=' + seqSettings.videoDisplayStartTime);
+                        }
+                        if (seqSettings.zeroPoint) {
+                            $.writeln('Settings.zeroPoint=' + seqSettings.zeroPoint);
+                        }
+                        if (seqSettings.dropFrame) {
+                            $.writeln('Settings.dropFrame=' + seqSettings.dropFrame);
+                        }
+                    }
+                }
+            } catch (settingsDiagError) {
+                $.writeln('Sequence settings diagnostics error: ' + settingsDiagError.toString());
+            }
+        } catch (diagError) {
+            $.writeln('Sequence diagnostics error: ' + diagError.toString());
         }
 
         builtClips = [];
@@ -611,12 +1094,26 @@ buildSlatesInTimeline = function(dataString) {
         videoTrackOffset = ensureVideoTrackAvailability(sequence, videoTrackOffset);
         audioTrackOffset = ensureAudioTrackAvailability(sequence, audioTrackOffset);
 
+        var toneTrackIndex = ensureAudioTrackAvailability(sequence, audioTrackOffset === -1 ? 0 : audioTrackOffset);
+        if (toneTrackIndex < 0) {
+            toneTrackIndex = 0;
+        }
+
+        var sequenceFrameRate = detectSequenceFrameRate(sequence);
+        var frameDurationTicks = Math.max(1, Math.round(ticksPerSecond() / sequenceFrameRate));
+
         var placementPlan = computeSlateTimings(sequence, slateItems.length, {
             startTimecode: firstSlateTimecode,
             intervalMinutes: intervalMinutes,
             slateDurationSeconds: slateSeconds,
             blackDurationSeconds: blackSeconds
         });
+
+        if (placementPlan.placements.length > 0) {
+            $.writeln('Timeline placement plan: firstSlateTimecode=' + firstSlateTimecode + ', firstSlateTicks=' + placementPlan.placements[0].slateStart + ', slateDurationTicks=' + placementPlan.slateDurationTicks + ', blackDurationTicks=' + placementPlan.blackDurationTicks);
+        } else {
+            $.writeln('Timeline placement plan generated with no placements (count=0)');
+        }
 
         for (var slateIndex = 0; slateIndex < slateItems.length; slateIndex++) {
             var placement = placementPlan.placements[slateIndex];
@@ -647,14 +1144,16 @@ buildSlatesInTimeline = function(dataString) {
                 
                 setClipMetadata(slateClip, slateBuilderMetadata, "true");
                 builtClips.push(slateClip);
-                
+
                 $.writeln("About to update MOGRT properties for slate " + (slateIndex + 1));
                 diagnoseMOGRTClip(slateClip);
                 updateMOGRTProperties(slateClip, data, slateItems[slateIndex]);
                 $.writeln("Finished updating MOGRT properties for slate " + (slateIndex + 1));
-                
-                insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks);
-                
+
+                insertToneFrame(sequence, toneTrackIndex, slateStartTicks, frameDurationTicks, "TONE START - " + ticksToTime(slateStartTicks));
+                insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks, videoTrackOffset);
+                insertToneFrame(sequence, toneTrackIndex, blackStartTicks, frameDurationTicks, "TONE END - " + ticksToTime(blackStartTicks));
+
                 var markerName = "PICTURE START - " + ticksToTime(pictureStartTicks);
                 createMarker(sequence, pictureStartTicks, markerName, true);
                 $.writeln("Created marker: " + markerName);
@@ -666,6 +1165,11 @@ buildSlatesInTimeline = function(dataString) {
         
         // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
         
+        var logFilePathSuccess = persistBuildLog(logBuffer);
+        if (logFilePathSuccess) {
+            logBuffer.push('Build log saved to: ' + logFilePathSuccess);
+            persistBuildLog(logBuffer);
+        }
         response = JSON.stringify({
             success: true,
             count: slateItems.length,
@@ -675,6 +1179,11 @@ buildSlatesInTimeline = function(dataString) {
     } catch (error) {
         // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
         logBuffer.push("ERROR: " + error.toString());
+        var logFilePathFailure = persistBuildLog(logBuffer);
+        if (logFilePathFailure) {
+            logBuffer.push('Build log saved to: ' + logFilePathFailure);
+            persistBuildLog(logBuffer);
+        }
         response = JSON.stringify({
             success: false,
             error: error.toString(),
@@ -811,52 +1320,229 @@ function updateMOGRTProperties(clip, data, slateItem) {
     }
 }
 
-function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previousEndTicks) {
+function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previousEndTicks, videoTrackIndex) {
     try {
         if (!durationTicks || durationTicks <= 0) {
+            $.writeln('insertBlackVideo skipped: durationTicks invalid (' + durationTicks + ')');
             return;
         }
-        var blackVideoItem = findBlackVideo();
+        var blackVideoItem = findBlackVideo(sequence);
         if (!blackVideoItem) {
+            $.writeln('insertBlackVideo skipped: no black video item available');
             return;
         }
         
-        var videoTrack = sequence.videoTracks[0];
+        var trackIndex = videoTrackIndex;
+        if (typeof trackIndex === 'undefined' || trackIndex === null || trackIndex < 0) {
+            trackIndex = 0;
+        }
+        if (!sequence.videoTracks || trackIndex >= sequence.videoTracks.numTracks) {
+            trackIndex = ensureVideoTrackAvailability(sequence, trackIndex);
+        }
+        var videoTrack = sequence.videoTracks[trackIndex] || sequence.videoTracks[0];
         var blackClip = videoTrack.insertClip(blackVideoItem, startTicks);
-        
+
         if (blackClip) {
             blackClip.name = "BLACK - " + ticksToTime(startTicks);
             setTrackItemTimeRange(blackClip, startTicks, startTicks + durationTicks);
-            
+
             setClipMetadata(blackClip, slateBuilderMetadata, "true");
             builtClips.push(blackClip);
+            $.writeln('Inserted black clip at ' + ticksToTime(startTicks) + ' durationTicks=' + durationTicks + ' on video track ' + trackIndex);
         }
-        
+
     } catch (error) {
         // Continue if black video insertion fails
+        $.writeln('insertBlackVideo error: ' + error.toString());
     }
 }
 
-function findBlackVideo() {
+function insertToneFrame(sequence, audioTrackIndex, startTicks, frameDurationTicks, label) {
+    try {
+        if (audioTrackIndex < 0 || !frameDurationTicks) {
+            $.writeln('insertToneFrame skipped: invalid audioTrackIndex/frameDuration (' + audioTrackIndex + ', ' + frameDurationTicks + ')');
+            return;
+        }
+        if (!sequence || !sequence.audioTracks || sequence.audioTracks.numTracks === 0) {
+            $.writeln('insertToneFrame skipped: sequence has no audio tracks');
+            return;
+        }
+
+        var toneItem = findBarsAndToneClip(sequence);
+        if (!toneItem) {
+            $.writeln('insertToneFrame skipped: Bars and Tone item not found');
+            return;
+        }
+
+        var trackIndex = audioTrackIndex;
+        if (trackIndex >= sequence.audioTracks.numTracks) {
+            trackIndex = ensureAudioTrackAvailability(sequence, trackIndex);
+        }
+        if (trackIndex < 0 || trackIndex >= sequence.audioTracks.numTracks) {
+            trackIndex = 0;
+        }
+        var audioTrack = sequence.audioTracks[trackIndex];
+        if (!audioTrack || !audioTrack.insertClip) {
+            return;
+        }
+
+        var toneClip = audioTrack.insertClip(toneItem, startTicks);
+        if (toneClip) {
+            try {
+                toneClip.name = label || ('TONE - ' + ticksToTime(startTicks));
+            } catch (_) {}
+            setTrackItemTimeRange(toneClip, startTicks, startTicks + frameDurationTicks);
+            setClipMetadata(toneClip, slateBuilderMetadata, "true");
+            builtClips.push(toneClip);
+            $.writeln('Inserted tone clip at ' + ticksToTime(startTicks) + ' on audio track ' + trackIndex);
+        }
+    } catch (error) {
+        $.writeln('insertToneFrame error: ' + error.toString());
+    }
+}
+
+function findBlackVideo(sequence) {
     try {
         var rootItem = app.project.rootItem;
         for (var i = 0; i < rootItem.children.numItems; i++) {
             var item = rootItem.children[i];
-            if (item.name && item.name.toLowerCase().indexOf("black") !== -1) {
+            if (item && item.name && item.name.toLowerCase().indexOf("slate builder black") !== -1) {
+                $.writeln('Reusing Slate Builder black video item: ' + item.name);
+                return item;
+            }
+            if (item && item.name && item.name.toLowerCase().indexOf("black") !== -1) {
+                $.writeln('Found existing black video item: ' + item.name);
                 return item;
             }
         }
-        
-        var blackItem = app.project.createNewBlackVideo(1920, 1080, 32, 29.97);
-        if (blackItem) {
-            blackItem.name = "Black Video";
-            return blackItem;
+
+        if (app && app.project && typeof app.project.createNewBlackVideo === 'function') {
+            var bin = ensureSlateBuilderBin();
+            var info = getSequenceVideoInfo(sequence);
+            var blackItem = null;
+            try {
+                if (bin) {
+                    blackItem = app.project.createNewBlackVideo(bin, info.width, info.height, info.pixelAspect, info.frameRate);
+                } else {
+                    blackItem = app.project.createNewBlackVideo(info.width, info.height, info.pixelAspect, info.frameRate);
+                }
+            } catch (creationError) {
+                $.writeln('createNewBlackVideo threw: ' + creationError.toString());
+            }
+
+            if (blackItem) {
+                try {
+                    blackItem.name = "Slate Builder Black Video";
+                } catch (_) {}
+                $.writeln('Created new Slate Builder black video (' + info.width + 'x' + info.height + ' @ ' + info.frameRate + 'fps)');
+                return blackItem;
+            }
+            $.writeln('createNewBlackVideo returned null');
+        } else {
+            $.writeln('createNewBlackVideo API not available; cannot auto-generate black video.');
         }
-        
         return null;
     } catch (error) {
+        $.writeln('findBlackVideo error: ' + error.toString());
         return null;
     }
+}
+
+function findBarsAndToneClip(sequence) {
+    if (cachedBarsAndToneItem) {
+        try {
+            if (cachedBarsAndToneItem.name) {
+                return cachedBarsAndToneItem;
+            }
+        } catch (_) {
+            cachedBarsAndToneItem = null;
+        }
+    }
+
+    try {
+        if (!app || !app.project || !app.project.rootItem) {
+            return null;
+        }
+        var rootItem = app.project.rootItem;
+        var stack = [];
+        try {
+            if (rootItem.children && typeof rootItem.children.numItems !== 'undefined') {
+                for (var i = 0; i < rootItem.children.numItems; i++) {
+                    stack.push(rootItem.children[i]);
+                }
+            }
+        } catch (_) {}
+
+        while (stack.length > 0) {
+            var current = stack.pop();
+            if (!current) {
+                continue;
+            }
+
+            var name = '';
+            try {
+                name = current.name ? String(current.name).toLowerCase() : '';
+            } catch (_) {
+                name = '';
+            }
+
+            var hasChildren = false;
+            try {
+                hasChildren = current.children && typeof current.children.numItems !== 'undefined' && current.children.numItems > 0;
+            } catch (_) {
+                hasChildren = false;
+            }
+
+            if (!hasChildren) {
+                if (name && name.indexOf('bars') !== -1 && name.indexOf('tone') !== -1) {
+                    cachedBarsAndToneItem = current;
+                    $.writeln('Located Bars and Tone projectItem: ' + current.name);
+                    return current;
+                }
+            } else {
+                try {
+                    for (var j = 0; j < current.children.numItems; j++) {
+                        stack.push(current.children[j]);
+                    }
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (app && app.project && typeof app.project.createBarsAndTone === 'function') {
+            var bin = ensureSlateBuilderBin();
+            var info = getSequenceVideoInfo(sequence);
+            var toneItem = null;
+            try {
+                if (bin) {
+                    toneItem = app.project.createBarsAndTone(bin, info.width, info.height, info.pixelAspect, info.frameRate);
+                } else {
+                    toneItem = app.project.createBarsAndTone(info.width, info.height, info.pixelAspect, info.frameRate);
+                }
+            } catch (toneError) {
+                $.writeln('createBarsAndTone threw: ' + toneError.toString());
+            }
+            if (toneItem) {
+                try {
+                    toneItem.name = 'Slate Builder Bars and Tone';
+                } catch (_) {}
+                cachedBarsAndToneItem = toneItem;
+                $.writeln('Generated new Bars and Tone item for Slate Builder');
+                return toneItem;
+            }
+        } else {
+            $.writeln('createBarsAndTone API unavailable; cannot auto-generate tone clip.');
+        }
+    } catch (generatorError) {
+        $.writeln('Bars and Tone generation error: ' + generatorError.toString());
+    }
+
+    if (!barsAndToneMissingLogged) {
+        barsAndToneMissingLogged = true;
+        $.writeln('Bars and Tone clip not found in project; tone frames will be skipped.');
+    }
+    return null;
 }
 
 function setClipMetadata(clip, key, value) {

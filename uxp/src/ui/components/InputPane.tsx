@@ -27,6 +27,29 @@ export default function InputPane({ value, onChange, onParse, errors }: InputPan
     }
 
     try {
+      // Try UXP file system first, fallback to FileReader
+      if (typeof require !== 'undefined') {
+        try {
+          const { storage } = require('uxp');
+          const fs = storage.localFileSystem;
+          
+          // For UXP, we need to use the file picker
+          const entry = await fs.getFileForOpening({
+            types: ['txt', 'csv']
+          });
+          
+          if (entry) {
+            const content = await entry.read({ format: storage.formats.utf8 });
+            onChange(content);
+            setTimeout(onParse, 100);
+            return;
+          }
+        } catch (uxpError) {
+          console.log('UXP file access failed, trying FileReader:', uxpError);
+        }
+      }
+      
+      // Fallback to standard FileReader
       const reader = new FileReader();
       reader.onload = (e) => {
         const content = e.target?.result as string;
@@ -34,6 +57,10 @@ export default function InputPane({ value, onChange, onParse, errors }: InputPan
           onChange(content);
           setTimeout(onParse, 100);
         }
+      };
+      reader.onerror = () => {
+        console.error('FileReader failed');
+        alert('Failed to read file');
       };
       reader.readAsText(file, 'utf-8');
     } catch (error) {

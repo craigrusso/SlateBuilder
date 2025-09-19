@@ -585,63 +585,8 @@ function testJSX() {
     return JSON.stringify({ok: true, message: "JSX is working"});
 }
 
-function testBuildSingleSlate() {
-    try {
-        $.writeln("=== TEST BUILD SINGLE SLATE ===");
-        
-        // Check project status
-        if (!app.project) {
-            return JSON.stringify({ok: false, error: "No project open"});
-        }
-        if (!app.project.activeSequence) {
-            return JSON.stringify({ok: false, error: "No active sequence"});
-        }
-        
-        $.writeln("Project and sequence OK");
-        
-        // Test data
-        var testData = {
-            parsedData: {
-                type: 'smart',
-                project: 'TEST PROJECT',
-                evs: 'TEST EVS',
-                music: 'TEST MUSIC',
-                items: [{
-                    title: 'Test Slate Title',
-                    evs: 'TEST EVS',
-                    music: 'TEST MUSIC',
-                    date: '9/15/2025',
-                    project: 'TEST PROJECT'
-                }]
-            },
-            slateDuration: 5,
-            blackDuration: 5,
-            mogrtPath: null
-        };
-        
-        $.writeln("Test data prepared");
-        
-        // Try to build just one slate
-        var result = buildSlatesInTimeline(JSON.stringify(testData));
-        $.writeln("Build result: " + result);
-        
-        return result;
-        
-    } catch(e) {
-        $.writeln("Error in testBuildSingleSlate: " + e.toString());
-        return JSON.stringify({ok: false, error: String(e)});
-    }
-}
-        `;
-        
-        await new Promise((resolve) => {
-            console.log('Injecting parseInput function directly...');
-            this.cs.evalScript(parseInputCode, (result) => {
-                console.log('Direct injection result:', result);
-                resolve();
-            });
-        });
-        
+`;
+
         // Final test
         await new Promise((resolve) => {
             this.cs.evalScript('typeof parseInput', (result) => {
@@ -655,25 +600,6 @@ function testBuildSingleSlate() {
         });
     }
     
-    async testJSXFunctions() {
-        console.log('Testing JSX function availability...');
-        
-        const testFunctions = ['parseInput', 'testJSX', 'buildSlates'];
-        
-        for (const funcName of testFunctions) {
-            await new Promise((resolve) => {
-                this.cs.evalScript(`typeof ${funcName}`, (result) => {
-                    if (result === 'function') {
-                        console.log(`✅ ${funcName} function available`);
-                    } else {
-                        console.error(`❌ ${funcName} function not available (type: ${result})`);
-                    }
-                    resolve();
-                });
-            });
-        }
-    }
-    
     initializeUI() {
         const importBtn = document.getElementById('importBtn');
         const parseBtn = document.getElementById('parseBtn');
@@ -684,30 +610,16 @@ function testBuildSingleSlate() {
         if (buildBtn) buildBtn.onclick = () => this.buildSlates();
         const diagTop = document.getElementById('diagToggleTopBtn');
         if (diagTop) diagTop.onclick = () => { this.scrollToDiagnostics(); };
-        
-        // Add test build button for debugging
-        const testBuildBtn = document.createElement('button');
-        testBuildBtn.textContent = 'Test Build Single Slate';
-        testBuildBtn.style.backgroundColor = '#ff6b35';
-        testBuildBtn.style.margin = '5px';
-        testBuildBtn.onclick = () => this.testBuildSingleSlate();
-        
-        // Add simple ExtendScript test button
-        const testESBtn = document.createElement('button');
-        testESBtn.textContent = 'Test ExtendScript';
-        testESBtn.style.backgroundColor = '#ff0066';
-        testESBtn.style.margin = '5px';
-        testESBtn.onclick = () => this.testExtendScriptBasic();
-        
-        const controls = document.querySelector('.controls');
-        if (controls) {
-            controls.appendChild(testBuildBtn);
-            controls.appendChild(testESBtn);
-        }
-        
+
         // Logo controls
-        document.getElementById('loadLogoBtn').onclick = () => this.loadLogo();
-        document.getElementById('saveTemplateBtn').onclick = () => this.saveTemplate();
+        const loadLogoBtn = document.getElementById('loadLogoBtn');
+        if (loadLogoBtn) {
+            loadLogoBtn.onclick = () => this.loadLogo();
+        }
+        const saveTemplateBtn = document.getElementById('saveTemplateBtn');
+        if (saveTemplateBtn) {
+            saveTemplateBtn.onclick = () => this.saveTemplate();
+        }
         
         // Slider controls
         this.initializeSliders();
@@ -1059,7 +971,7 @@ function testBuildSingleSlate() {
     }
 
     async reportJSXFunctions() {
-        const funcs = ['parseInput', 'buildSlatesInTimeline', 'testJSX', 'testBuildSingleSlate'];
+        const funcs = ['parseInput', 'buildSlatesInTimeline', 'testJSX'];
         for (const f of funcs) {
             await new Promise((resolve) => this.cs.evalScript(`typeof ${f}`, (r) => { this.diagLog(`${f}: ${r}`); resolve(); }));
         }
@@ -1497,7 +1409,21 @@ function testBuildSingleSlate() {
         console.log('parsedData items count:', this.parsedData.items ? this.parsedData.items.length : 'no items');
         
         this.showMessage('Building slates in timeline...', 'info');
-        document.getElementById('buildBtn').disabled = true;
+        const buildBtnEl = document.getElementById('buildBtn');
+        const setBuildButtonEnabled = (isEnabled) => {
+            if (buildBtnEl) {
+                buildBtnEl.disabled = !isEnabled;
+            }
+        };
+        setBuildButtonEnabled(false);
+
+        let buildBtnSafetyTimer = null;
+        if (buildBtnEl) {
+            buildBtnSafetyTimer = setTimeout(() => {
+                console.warn('Build button safety timer fired; re-enabling to avoid stuck UI state.');
+                setBuildButtonEnabled(true);
+            }, 15000);
+        }
         
         const templateSettings = this.collectTemplateSettings();
         const layout = templateSettings.layout || {};
@@ -1568,166 +1494,20 @@ function testBuildSingleSlate() {
                         this.showMessage(`❌ Build failed: ${res}`, 'error');
                         this.showDiagnosticsLog(res, { context: 'Build' });
                     }
-                    document.getElementById('buildBtn').disabled = false;
+                    if (buildBtnSafetyTimer) {
+                        clearTimeout(buildBtnSafetyTimer);
+                        buildBtnSafetyTimer = null;
+                    }
+                    setBuildButtonEnabled(true);
                 });
             } else {
                 console.log('buildSlatesInTimeline not available; not using fallback.');
                 this.showMessage('❌ JSX builder not loaded. Click Diagnostics → Inject JSX Fallback, then try again.', 'error');
-                document.getElementById('buildBtn').disabled = false;
-            }
-        });
-    }
-    
-    testExtendScriptBasic() {
-        console.log('Testing basic ExtendScript communication...');
-        this.showMessage('Testing basic ExtendScript...', 'info');
-        
-        let testMessages = [];
-        
-        // Test 1: Simple math
-        this.cs.evalScript('1 + 1', (result) => {
-            console.log('Math test result:', result);
-            testMessages.push(`Math (1+1): ${result} ${result === '2' ? '✅' : '❌'}`);
-            
-            // Test 2: Check app object
-            this.cs.evalScript('typeof app', (result2) => {
-                console.log('App object test result:', result2);
-                testMessages.push(`App object: ${result2} ${result2 === 'object' ? '✅' : '❌'}`);
-                
-                // Test 3: Check project
-                this.cs.evalScript('app.project ? "has project" : "no project"', (result3) => {
-                    console.log('Project test result:', result3);
-                    testMessages.push(`Project: ${result3} ${result3 === 'has project' ? '✅' : 'ℹ️'}`);
-                    
-                    // Test 4: Check sequence
-                    this.cs.evalScript('app.project && app.project.activeSequence ? "has sequence" : "no sequence"', (result4) => {
-                        console.log('Sequence test result:', result4);
-                        testMessages.push(`Sequence: ${result4} ${result4 === 'has sequence' ? '✅' : 'ℹ️'}`);
-                        
-                        // Test 5: Simple function availability
-                        this.cs.evalScript('typeof buildSlatesInTimeline', (result5) => {
-                            console.log('Function test result:', result5);
-                            testMessages.push(`buildSlatesInTimeline: ${result5} ${result5 === 'function' ? '✅' : '❌'}`);
-                            
-                            // Show all results
-                            const allResults = testMessages.join(' | ');
-                            this.showMessage(`ExtendScript Tests: ${allResults}`, 'info');
-                            
-                            // If all basic tests pass, try a simple build test
-                            if (result === '2' && result2 === 'object' && result5 === 'function') {
-                                this.showMessage('Basic tests passed! Trying simple build test...', 'success');
-                                
-                                setTimeout(() => {
-                                    this.cs.evalScript('JSON.stringify({test: "simple", time: new Date().getTime()})', (jsonResult) => {
-                                        console.log('JSON test result:', jsonResult);
-                                        this.showMessage(`JSON test: ${jsonResult}`, 'success');
-                                    });
-                                }, 1000);
-                            }
-                        });
-                    });
-                });
-            });
-        });
-    }
-    
-    testBuildSingleSlate() {
-        console.log('Testing single slate build...');
-        this.showMessage('Testing single slate build...', 'info');
-        
-        // First check all available functions
-        this.cs.evalScript('typeof testBuildSingleSlate', (typeResult) => {
-            console.log('testBuildSingleSlate type check result:', typeResult);
-            this.showMessage(`testBuildSingleSlate type: ${typeResult}`, 'info');
-            
-            if (typeResult !== 'function') {
-                // Try to inject it again
-                console.log('Function not found, trying to inject it...');
-                this.showMessage('Function not found, injecting...', 'info');
-                
-                const testBuildCode = `
-function testBuildSingleSlate() {
-    try {
-        $.writeln("=== TEST BUILD SINGLE SLATE ===");
-        
-        if (!app.project) {
-            return JSON.stringify({ok: false, error: "No project open"});
-        }
-        if (!app.project.activeSequence) {
-            return JSON.stringify({ok: false, error: "No active sequence"});
-        }
-        
-        $.writeln("Project and sequence OK");
-        
-        var testData = {
-            parsedData: {
-                type: 'smart',
-                project: 'TEST PROJECT',
-                evs: 'TEST EVS',
-                music: 'TEST MUSIC',
-                items: [{
-                    title: 'Test Slate Title',
-                    evs: 'TEST EVS',
-                    music: 'TEST MUSIC',
-                    date: '9/15/2025',
-                    project: 'TEST PROJECT'
-                }]
-            },
-            slateDuration: 5,
-            blackDuration: 5,
-            mogrtPath: null
-        };
-        
-        $.writeln("Test data prepared");
-        
-        var result = buildSlatesInTimeline(JSON.stringify(testData));
-        $.writeln("Build result: " + result);
-        
-        return result;
-        
-    } catch(e) {
-        $.writeln("Error in testBuildSingleSlate: " + e.toString());
-        return JSON.stringify({ok: false, error: String(e)});
-    }
-}
-                `;
-                
-                this.cs.evalScript(testBuildCode, (injectResult) => {
-                    console.log('Injection result:', injectResult);
-                    
-                    // Now try to call it
-                    this.cs.evalScript('testBuildSingleSlate()', (result) => {
-                        console.log('testBuildSingleSlate result:', result);
-                        try {
-                            const response = JSON.parse(result);
-                            if (response && response.success) {
-                                this.showMessage(`✅ Test build successful: ${response.count} slates created`, 'success');
-                            } else {
-                                this.showMessage(`❌ Test build failed: ${response.error || result}`, 'error');
-                            }
-                        } catch (e) {
-                            console.error('JSON parse error for test build result:', e, 'Raw result:', result);
-                            this.showMessage(`❌ Test build failed: ${result}`, 'error');
-                        }
-                    });
-                });
-                
-            } else {
-                console.log('Calling testBuildSingleSlate...');
-                this.cs.evalScript('testBuildSingleSlate()', (result) => {
-                    console.log('testBuildSingleSlate result:', result);
-                    try {
-                        const response = JSON.parse(result);
-                        if (response && response.success) {
-                            this.showMessage(`✅ Test build successful: ${response.count} slates created`, 'success');
-                        } else {
-                            this.showMessage(`❌ Test build failed: ${response.error || result}`, 'error');
-                        }
-                    } catch (e) {
-                        console.error('JSON parse error for test build result:', e, 'Raw result:', result);
-                        this.showMessage(`❌ Test build failed: ${result}`, 'error');
-                    }
-                });
+                if (buildBtnSafetyTimer) {
+                    clearTimeout(buildBtnSafetyTimer);
+                    buildBtnSafetyTimer = null;
+                }
+                setBuildButtonEnabled(true);
             }
         });
     }
@@ -1808,9 +1588,14 @@ function testBuildSingleSlate() {
     
     loadLogo() {
         const acceptExtensions = ['png', 'jpg', 'jpeg', 'svg', 'ai', 'psd'];
+        const acceptExtensionsUpper = acceptExtensions.map(ext => ext.toUpperCase());
 
         if (window.cep && window.cep.fs && window.cep.fs.showOpenDialog) {
-            const result = window.cep.fs.showOpenDialog(false, true, 'Select Slate Logo', '', acceptExtensions);
+            const filters = [{
+                description: 'Image Files',
+                extensions: acceptExtensions.concat(acceptExtensionsUpper).join(',')
+            }];
+            const result = window.cep.fs.showOpenDialog(false, false, 'Select Slate Logo', '', filters);
             if (result.err === 0 && result.data && result.data.length) {
                 this.handleLogoSelection(result.data[0]);
             } else if (result.err !== 0) {

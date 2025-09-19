@@ -87,9 +87,11 @@ export default function Preview({
         </div>
 
         <div className="slates-preview">
-          <h4>Slates ({parsedInput.titles.length}):</h4>
+          <h4>Slates ({parsedInput.items.length}):</h4>
           <div className="slate-list">
-            {slateSpecs.map((spec, index) => (
+            {slateSpecs.map((spec, index) => {
+              const item = parsedInput.items[index];
+              return (
               <div key={index} className="slate-preview-item">
                 <div className="slate-header">
                   <span className="slate-number">#{spec.index}</span>
@@ -100,17 +102,22 @@ export default function Preview({
                 <div className="slate-content">
                   <div className="slate-visual" style={{ backgroundColor: typography.backgroundColor, padding: '12px', borderRadius: '4px' }}>
                     <div style={{...getPreviewStyle(), marginBottom: '8px', fontSize: `${typography.projectSize * 0.6}px`}}>
-                      {parsedInput.project}
+                      {item?.project ?? parsedInput.project}
                     </div>
                     <div style={{...getPreviewStyle(), marginBottom: '8px', fontSize: `${typography.evsSize * 0.6}px`, fontWeight: typography.evsWeight}}>
-                      {parsedInput.evs}
+                      {item?.evs ?? parsedInput.evs}
                     </div>
                     <div style={{...getPreviewStyle(), marginBottom: '8px', fontSize: `${typography.musicSize * 0.6}px`, fontWeight: typography.musicWeight}}>
-                      {parsedInput.music}
+                      {item?.music ?? parsedInput.music}
                     </div>
                     <div style={{...getPreviewStyle(true), fontSize: `${typography.titleSize * 0.6}px`, fontWeight: typography.titleWeight}}>
                       {spec.title}
                     </div>
+                    {item?.date && (
+                      <div style={{...getPreviewStyle(), marginTop: '4px', fontSize: `${typography.projectSize * 0.5}px`}}>
+                        {item.date}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -129,7 +136,8 @@ export default function Preview({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

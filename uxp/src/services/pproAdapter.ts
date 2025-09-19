@@ -1,4 +1,5 @@
-import { SequenceOptions, SlateSpec, Typography, ParsedInput } from '../types/models';
+import { SequenceOptions, SlateSpec, Typography, ParsedInput, LogoAsset, LogoSettings } from '../types/models';
+import { framesToTicks, getSequenceFps } from '../lib/premiere';
 import { insertMogrtSlate } from './mogrtAdapter';
 
 // Access Premiere Pro UXP API consistently via `uxp.premierepro`.
@@ -90,14 +91,15 @@ export async function createSlateGraphic(
   spec: SlateSpec,
   data: ParsedInput,
   typography: Typography,
-  sequence: any
+  sequence: any,
+  logo: { asset: LogoAsset; settings: LogoSettings } | null = null
 ): Promise<any> {
   try {
     const hasNativeTextApi = typeof app.graphics !== 'undefined' && 
                            typeof app.graphics.createTextLayer === 'function';
     
     if (hasNativeTextApi) {
-      return await createNativeTextGraphic(spec, data, typography, sequence);
+      return await createNativeTextGraphic(spec, data, typography, sequence, logo);
     } else {
       return await createMogrtBasedGraphic(spec, data, typography, sequence);
     }
@@ -112,12 +114,18 @@ async function createNativeTextGraphic(
   spec: SlateSpec,
   data: ParsedInput, 
   typography: Typography,
-  sequence: any
+  sequence: any,
+  logo: { asset: LogoAsset; settings: LogoSettings } | null
 ): Promise<any> {
   const graphic = await app.graphics.createTextContainer();
   
   const { fontFamily, textColor, backgroundColor } = typography;
-  
+  const slateData = data.items[spec.index - 1];
+  const projectText = slateData?.project ?? data.project;
+  const evsText = slateData?.evs ?? data.evs;
+  const musicText = slateData?.music ?? data.music;
+  const titleText = slateData?.title ?? spec.title;
+
   const backgroundRect = await app.graphics.createShape({
     type: 'rectangle',
     width: sequence.frameSizeHorizontal,
@@ -126,7 +134,7 @@ async function createNativeTextGraphic(
   });
   
   const projectLayer = await app.graphics.createTextLayer({
-    text: data.project,
+    text: projectText,
     fontFamily,
     fontSize: typography.projectSize,
     fontWeight: typography.projectWeight,
@@ -136,7 +144,7 @@ async function createNativeTextGraphic(
   });
 
   const evsLayer = await app.graphics.createTextLayer({
-    text: data.evs,
+    text: evsText,
     fontFamily,
     fontSize: typography.evsSize,
     fontWeight: typography.evsWeight,
@@ -146,7 +154,7 @@ async function createNativeTextGraphic(
   });
 
   const musicLayer = await app.graphics.createTextLayer({
-    text: data.music,
+    text: musicText,
     fontFamily,
     fontSize: typography.musicSize,
     fontWeight: typography.musicWeight,
@@ -156,7 +164,7 @@ async function createNativeTextGraphic(
   });
 
   const titleLayer = await app.graphics.createTextLayer({
-    text: spec.title,
+    text: titleText,
     fontFamily,
     fontSize: typography.titleSize,
     fontWeight: typography.titleWeight,
@@ -171,8 +179,37 @@ async function createNativeTextGraphic(
   graphic.addLayer(musicLayer);
   graphic.addLayer(titleLayer);
 
-  const clip = await sequence.videoTracks[0].insertClip(graphic, spec.inFrames);
-  clip.end = spec.outFrames;
+  if (logo && logo.asset && logo.settings.enabled) {
+    try {
+      const logoLayer = await app.graphics.createImageLayer({
+        source: logo.asset.storedPath,
+        position: {
+          x: logo.settings.positionX,
+          y: logo.settings.positionY,
+        },
+        scale: {
+          x: logo.settings.scale / 100,
+          y: logo.settings.scale / 100,
+        },
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      graphic.addLayer(logoLayer);
+    } catch (error) {
+      console.warn('Failed to add logo layer to slate graphic:', error);
+    }
+  }
+
+  const fps = getSequenceFps(sequence);
+  const primaryTrack = sequence?.videoTracks?.[0];
+  if (!primaryTrack || typeof primaryTrack.insertClip !== 'function') {
+    throw new Error('Primary video track is unavailable for slate insertion');
+  }
+
+  const slateInTicks = framesToTicks(spec.inFrames, fps);
+  const slateOutTicks = framesToTicks(spec.outFrames, fps);
+
+  const clip = await primaryTrack.insertClip(graphic, slateInTicks);
+  clip.end = slateOutTicks;
   clip.name = `SLATE – ${spec.title} – ${spec.timecode}`;
   
   await clip.setMetadata('X-SlateBuilder', 'true');
@@ -199,8 +236,17 @@ export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> 
       height: sequence.frameSizeVertical,
     });
 
-    const clip = await sequence.videoTracks[0].insertClip(blackClip, spec.blackInFrames);
-    clip.end = spec.blackOutFrames;
+    const fps = getSequenceFps(sequence);
+    const primaryTrack = sequence?.videoTracks?.[0];
+    if (!primaryTrack || typeof primaryTrack.insertClip !== 'function') {
+      throw new Error('Primary video track is unavailable for black insertion');
+    }
+
+    const blackInTicks = framesToTicks(spec.blackInFrames, fps);
+    const blackOutTicks = framesToTicks(spec.blackOutFrames, fps);
+
+    const clip = await primaryTrack.insertClip(blackClip, blackInTicks);
+    clip.end = blackOutTicks;
     clip.name = `BLACK – ${spec.timecode}`;
     
     await clip.setMetadata('X-SlateBuilder', 'true');
@@ -220,7 +266,9 @@ export async function addMarker(
   color: string = 'Green'
 ): Promise<any> {
   try {
-    const marker = await sequence.markers.createMarker(frames);
+    const fps = getSequenceFps(sequence);
+    const markerTicks = framesToTicks(frames, fps);
+    const marker = await sequence.markers.createMarker(markerTicks);
     marker.name = name;
     marker.color = color;
     marker.comments = 'Generated by Slate Builder';

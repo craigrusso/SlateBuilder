@@ -1,10 +1,19 @@
 export type Fps = 23.976 | 24 | 25 | 29.97 | 30 | 50 | 59.94 | 60;
 
+export interface SlateTitle {
+  title: string;
+  project?: string;
+  evs?: string;
+  music?: string;
+  date?: string;
+  notes?: string;
+}
+
 export interface ParsedInput {
   project: string;
   evs: string;
   music: string;
-  titles: string[];
+  items: SlateTitle[];
 }
 
 export interface SlateSpec {
@@ -39,6 +48,27 @@ export interface SequenceOptions {
   width: number;
   height: number;
   timecodeStart: string;
+}
+
+export interface LogoAsset {
+  id: string;
+  name: string;
+  storedPath: string;
+  filename: string;
+  importedAt: string;
+  originalPath?: string;
+}
+
+export interface LogoSettings {
+  enabled: boolean;
+  positionX: number;
+  positionY: number;
+  scale: number;
+}
+
+export interface SlateBuildOptions {
+  typography: Typography;
+  logo?: { asset: LogoAsset; settings: LogoSettings } | null;
 }
 
 export interface SlateOptions {

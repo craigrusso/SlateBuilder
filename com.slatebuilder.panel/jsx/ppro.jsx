@@ -10,7 +10,7 @@ function buildSlates(params) {
             return { success: false, error: "No active sequence found" };
         }
 
-        app.beginUndoGroup("Build Slates");
+        // Note: app.beginUndoGroup is not supported in Premiere Pro ExtendScript
 
         var slatesCreated = 0;
         var videoTrack = activeSequence.videoTracks[0];
@@ -33,7 +33,7 @@ function buildSlates(params) {
             }
         }
 
-        app.endUndoGroup();
+        // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
 
         return {
             success: true,
@@ -42,9 +42,7 @@ function buildSlates(params) {
         };
 
     } catch (error) {
-        if (app.isUndoGroupOpen) {
-            app.endUndoGroup();
-        }
+        // Note: Undo group management is not supported in Premiere Pro ExtendScript
         return {
             success: false,
             error: error.message || "Unknown error occurred"
@@ -60,15 +58,21 @@ function createSlateClip(sequence, videoTrack, spec, parsedData, settings) {
             throw new Error("Mogrt template not found at: " + mogrtPath);
         }
 
-        var importedItem = app.project.importFiles([mogrtPath], false, null, false)[0];
-        if (!importedItem) {
+        var templateItem = null;
+        if (typeof findMogrtItem === 'function') {
+            templateItem = findMogrtItem(mogrtPath);
+        }
+        if (!templateItem) {
+            templateItem = importMogrtDirect(mogrtPath);
+        }
+        if (!templateItem) {
             throw new Error("Failed to import mogrt template");
         }
 
         var slateStart = timecodeToTicks(spec.timecode, sequence);
         var slateEnd = slateStart + (spec.slateDuration * sequence.timebase);
         
-        var newClip = videoTrack.insertClip(importedItem, slateStart);
+        var newClip = videoTrack.insertClip(templateItem, slateStart);
         newClip.end = slateEnd;
         newClip.name = "SLATE – " + spec.title + " – " + spec.timecode;
 
@@ -204,7 +208,7 @@ function undoBuild(params) {
             return { success: false, error: "No active sequence found" };
         }
 
-        app.beginUndoGroup("Remove Generated Slates");
+        // Note: app.beginUndoGroup is not supported in Premiere Pro ExtendScript
         
         var removedCount = 0;
         
@@ -246,7 +250,7 @@ function undoBuild(params) {
             }
         }
 
-        app.endUndoGroup();
+        // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
 
         return {
             success: true,
@@ -255,9 +259,7 @@ function undoBuild(params) {
         };
 
     } catch (error) {
-        if (app.isUndoGroupOpen) {
-            app.endUndoGroup();
-        }
+        // Note: Undo group management is not supported in Premiere Pro ExtendScript
         return {
             success: false,
             error: error.message || "Unknown error occurred"
@@ -291,7 +293,7 @@ function timecodeToTicks(timecode, sequence) {
 function getMogrtTemplatePath() {
     var extensionPath = $.fileName.substring(0, $.fileName.lastIndexOf('/'));
     extensionPath = extensionPath.substring(0, extensionPath.lastIndexOf('/'));
-    return extensionPath + "/resources/mogrts/slate4layer.mogrt";
+    return extensionPath + "/mogrt/BLANK_SLATE.mogrt";
 }
 
 function existsFile(path) {
@@ -301,6 +303,40 @@ function existsFile(path) {
     } catch (error) {
         return false;
     }
+}
+
+function importMogrtDirect(path) {
+    try {
+        var file = new File(path);
+        if (!file.exists) {
+            return null;
+        }
+
+        var root = app.project.rootItem;
+        var importSuccess = app.project.importFiles([file.fsName], false, root, false);
+        if (!importSuccess) {
+            return null;
+        }
+
+        if (typeof findMogrtInProjectByName === 'function') {
+            var baseName = file.displayName ? file.displayName : file.name;
+            if (baseName && baseName.toUpperCase().indexOf('.MOGRT') !== -1) {
+                baseName = baseName.substring(0, baseName.toUpperCase().lastIndexOf('.MOGRT'));
+            }
+            var located = findMogrtInProjectByName(baseName);
+            if (located) {
+                return located;
+            }
+        }
+
+        var total = root.children.numItems;
+        if (total > 0) {
+            return root.children[total - 1];
+        }
+    } catch (error) {
+        $.writeln('importMogrtDirect error: ' + error.toString());
+    }
+    return null;
 }
 
 function setClipMetadata(clip, key, value) {

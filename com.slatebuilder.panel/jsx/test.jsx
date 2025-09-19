@@ -73,3 +73,51 @@ function testProjectStatus() {
         return JSON.stringify({ok: false, error: String(e)});
     }
 }
+
+function testBuildSingleSlate() {
+    try {
+        $.writeln("=== TEST BUILD SINGLE SLATE ===");
+        
+        // Check project status
+        if (!app.project) {
+            return JSON.stringify({ok: false, error: "No project open"});
+        }
+        if (!app.project.activeSequence) {
+            return JSON.stringify({ok: false, error: "No active sequence"});
+        }
+        
+        $.writeln("Project and sequence OK");
+        
+        // Test data
+        var testData = {
+            parsedData: {
+                type: 'smart',
+                project: 'TEST PROJECT',
+                evs: 'TEST EVS',
+                music: 'TEST MUSIC',
+                items: [{
+                    title: 'Test Slate Title',
+                    evs: 'TEST EVS',
+                    music: 'TEST MUSIC',
+                    date: '9/15/2025',
+                    project: 'TEST PROJECT'
+                }]
+            },
+            slateDuration: 5,
+            blackDuration: 5,
+            mogrtPath: null
+        };
+        
+        $.writeln("Test data prepared");
+        
+        // Try to build just one slate
+        var result = buildSlatesInTimeline(JSON.stringify(testData));
+        $.writeln("Build result: " + result);
+        
+        return result;
+        
+    } catch(e) {
+        $.writeln("Error in testBuildSingleSlate: " + e.toString());
+        return JSON.stringify({ok: false, error: String(e)});
+    }
+}

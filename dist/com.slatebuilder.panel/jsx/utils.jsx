@@ -1,5 +1,10 @@
 function timeToTicks(timeString) {
-    var parts = timeString.split(':');
+    if (!timeString) {
+        throw new Error("Invalid time format. Expected HH:MM:SS:FF");
+    }
+
+    var sanitized = String(timeString).replace(/;/g, ':');
+    var parts = sanitized.split(':');
     if (parts.length !== 4) {
         throw new Error("Invalid time format. Expected HH:MM:SS:FF");
     }
@@ -8,17 +13,94 @@ function timeToTicks(timeString) {
     var minutes = parseInt(parts[1], 10);
     var seconds = parseInt(parts[2], 10);
     var frames = parseInt(parts[3], 10);
+
+    if (isNaN(hours) || isNaN(minutes) || isNaN(seconds) || isNaN(frames)) {
+        throw new Error("Invalid time format. Expected HH:MM:SS:FF");
+    }
     
     var activeSequence = app.project.activeSequence;
     if (!activeSequence) {
         throw new Error("No active sequence");
     }
     
-    var timebase = activeSequence.timebase;
+    var timebase = activeSequence.timebase || 30;
     var ticksPerSecond = 254016000000;
     
     var totalSeconds = hours * 3600 + minutes * 60 + seconds + (frames / timebase);
     return Math.floor(totalSeconds * ticksPerSecond);
+}
+
+// Minimal JSON polyfill for ExtendScript engines that do not expose JSON
+if (typeof JSON === 'undefined') {
+    JSON = {};
+}
+
+if (typeof JSON.stringify !== 'function') {
+    JSON.stringify = function(value) {
+        return sbEncodeJSONValue(value);
+    };
+}
+
+if (typeof JSON.parse !== 'function') {
+    JSON.parse = function(text) {
+        // Basic parser using eval; input is trusted (internal use only)
+        return eval('(' + text + ')');
+    };
+}
+
+function sbEncodeJSONString(str) {
+    if (str === null || typeof str === 'undefined') {
+        return '""';
+    }
+    var s = String(str);
+    s = s.replace(/\\/g, '\\\\')
+         .replace(/"/g, '\\"')
+         .replace(/\r/g, '\\r')
+         .replace(/\n/g, '\\n')
+         .replace(/\t/g, '\\t')
+         .replace(/\f/g, '\\f')
+         .replace(/\x08/g, '\\b');
+    return '"' + s + '"';
+}
+
+function sbEncodeJSONValue(value) {
+    if (value === null) {
+        return 'null';
+    }
+
+    var type = typeof value;
+
+    if (type === 'string') {
+        return sbEncodeJSONString(value);
+    }
+
+    if (type === 'number') {
+        return isFinite(value) ? String(value) : 'null';
+    }
+
+    if (type === 'boolean') {
+        return value ? 'true' : 'false';
+    }
+
+    if (value instanceof Array) {
+        var items = [];
+        for (var i = 0; i < value.length; i++) {
+            items.push(sbEncodeJSONValue(value[i]));
+        }
+        return '[' + items.join(',') + ']';
+    }
+
+    if (type === 'object') {
+        var props = [];
+        for (var key in value) {
+            if (value.hasOwnProperty(key)) {
+                props.push(sbEncodeJSONString(key) + ':' + sbEncodeJSONValue(value[key]));
+            }
+        }
+        return '{' + props.join(',') + '}';
+    }
+
+    return sbEncodeJSONString(String(value));
 }
 
 function ticksToTime(ticks) {
@@ -43,31 +125,6 @@ function padZero(num) {
     return (num < 10) ? '0' + num : num.toString();
 }
 
-function getSlateStartTime(slateIndex) {
-    if (slateIndex === 0) {
-        return timeToTicks("00:59:50:00");
-    } else {
-        var baseMinute = 60 + slateIndex;
-        var timeString = "01:" + padZero(baseMinute) + ":50:00";
-        return timeToTicks(timeString);
-    }
-}
-
-function getBlackStartTime(slateStartTicks, slateDurationSeconds) {
-    var slateDurationTicks = slateDurationSeconds * 254016000000;
-    return slateStartTicks + slateDurationTicks;
-}
-
-function getPictureStartTime(slateIndex) {
-    if (slateIndex === 0) {
-        return timeToTicks("01:00:00:00");
-    } else {
-        var baseMinute = 61 + slateIndex;
-        var timeString = "01:" + padZero(baseMinute) + ":00:00";
-        return timeToTicks(timeString);
-    }
-}
-
 function createMarker(sequence, time, name, color) {
     try {
         var marker = sequence.markers.createMarker(time);
@@ -86,11 +143,8 @@ function createMarker(sequence, time, name, color) {
 
 function ensureActiveSequence() {
     try {
-        if (!app.project.activeSequence) {
-            var newSequence = app.project.createNewSequence("Slate Sequence", "");
-            app.project.activeSequence = newSequence;
-        }
-        return app.project.activeSequence;
+        // Do not attempt to create a sequence without a valid preset; just require one.
+        return app.project && app.project.activeSequence ? app.project.activeSequence : null;
     } catch (e) {
         $.writeln("Error in ensureActiveSequence: " + e.toString());
         return null;

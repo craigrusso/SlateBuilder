@@ -1,5 +1,13 @@
-import React, { useState, useCallback } from 'react';
-import { ParsedInput, SlateSpec, Typography, SequenceOptions, BuildResult } from '../types/models';
+import React, { useState, useCallback, useEffect } from 'react';
+import {
+  ParsedInput,
+  SlateSpec,
+  Typography,
+  SequenceOptions,
+  BuildResult,
+  LogoAsset,
+  LogoSettings,
+} from '../types/models';
 import InputPane from './components/InputPane';
 import Controls from './components/Controls';
 import Preview from './components/Preview';
@@ -7,6 +15,8 @@ import { parseTxt, validateParsedInput } from '../lib/parseTxt';
 import { parseCsv } from '../lib/parseCsv';
 import { planSlates, validateSlateLayout } from '../lib/layout';
 import * as PproAdapter from '../services/pproAdapter';
+import LogoControls from './components/LogoControls';
+import * as LogoManager from '../services/logoManager';
 
 const DEFAULT_TYPOGRAPHY: Typography = {
   fontFamily: 'Inter',
@@ -21,6 +31,13 @@ const DEFAULT_TYPOGRAPHY: Typography = {
   evsWeight: 'Semibold',
   musicWeight: 'Regular',
   titleWeight: 'Bold',
+};
+
+const DEFAULT_LOGO_SETTINGS: LogoSettings = {
+  enabled: true,
+  positionX: 200,
+  positionY: 160,
+  scale: 100,
 };
 
 const DEFAULT_SEQUENCE_OPTIONS: SequenceOptions = {
@@ -43,6 +60,33 @@ export default function App(): JSX.Element {
   const [blackDuration, setBlackDuration] = useState(5);
   const [isBuilding, setIsBuilding] = useState(false);
   const [buildResult, setBuildResult] = useState<BuildResult | null>(null);
+  const [logoAssets, setLogoAssets] = useState<LogoAsset[]>([]);
+  const [selectedLogoId, setSelectedLogoId] = useState<string | null>(null);
+  const [logoSettings, setLogoSettings] = useState<LogoSettings>(DEFAULT_LOGO_SETTINGS);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const hydrateLogos = async () => {
+      try {
+        const logos = await LogoManager.loadLogos();
+        if (isMounted) {
+          setLogoAssets(logos);
+          if (logos.length > 0) {
+            setSelectedLogoId(logos[0].id);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to load saved logos:', error);
+      }
+    };
+
+    hydrateLogos();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleParse = useCallback(() => {
     try {
@@ -75,7 +119,7 @@ export default function App(): JSX.Element {
 
       setParsedInput(parsed);
 
-      const specs = planSlates(parsed.titles, {
+      const specs = planSlates(parsed.items, {
         fps: sequenceOptions.fps,
         dropFrame: sequenceOptions.dropFrame,
         slateDuration,
@@ -95,6 +139,31 @@ export default function App(): JSX.Element {
     }
   }, [inputText, sequenceOptions.fps, sequenceOptions.dropFrame, slateDuration, blackDuration]);
 
+  const handleImportLogo = useCallback(async () => {
+    try {
+      const imported = await LogoManager.importLogo();
+      if (!imported) {
+        return;
+      }
+
+      setLogoAssets((prev: LogoAsset[]) => {
+        const updated = [imported, ...prev.filter((logo: LogoAsset) => logo.id !== imported.id)];
+        return updated;
+      });
+      setSelectedLogoId(imported.id);
+    } catch (error) {
+      console.warn('Logo import failed:', error);
+    }
+  }, []);
+
+  const handleSelectLogo = useCallback((logoId: string | null) => {
+    setSelectedLogoId(logoId);
+  }, []);
+
+  const handleLogoSettingsChange = useCallback((updates: Partial<LogoSettings>) => {
+    setLogoSettings((prev: LogoSettings) => ({ ...prev, ...updates }));
+  }, []);
+
   const handleBuild = useCallback(async () => {
     if (!parsedInput || slateSpecs.length === 0) {
       return;
@@ -106,9 +175,18 @@ export default function App(): JSX.Element {
     try {
       await PproAdapter.runInUndoGroup('Build Slates', async () => {
         const sequence = await PproAdapter.ensureSequence(sequenceOptions);
+        const selectedLogo = logoAssets.find(logo => logo.id === selectedLogoId) || null;
 
         for (const spec of slateSpecs) {
-          await PproAdapter.createSlateGraphic(spec, parsedInput, typography, sequence);
+          await PproAdapter.createSlateGraphic(
+            spec,
+            parsedInput,
+            typography,
+            sequence,
+            selectedLogo && logoSettings.enabled
+              ? { asset: selectedLogo, settings: logoSettings }
+              : null
+          );
           await PproAdapter.createBlack(spec, sequence);
         }
 
@@ -138,7 +216,7 @@ export default function App(): JSX.Element {
     } finally {
       setIsBuilding(false);
     }
-  }, [parsedInput, slateSpecs, sequenceOptions, typography, slateDuration, blackDuration]);
+  }, [parsedInput, slateSpecs, sequenceOptions, typography, slateDuration, blackDuration, logoAssets, selectedLogoId, logoSettings]);
 
   const handleUndo = useCallback(async () => {
     try {
@@ -180,6 +258,15 @@ export default function App(): JSX.Element {
         onSlateDurationChange={setSlateDuration}
         blackDuration={blackDuration}
         onBlackDurationChange={setBlackDuration}
+      />
+
+      <LogoControls
+        logos={logoAssets}
+        selectedLogoId={selectedLogoId}
+        onSelectLogo={handleSelectLogo}
+        onImportLogo={handleImportLogo}
+        settings={logoSettings}
+        onSettingsChange={handleLogoSettingsChange}
       />
 
       <Preview

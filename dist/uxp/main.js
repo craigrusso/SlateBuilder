@@ -289,6 +289,41 @@ uxp.entrypoints.setup({
             color: #00a8ff;
             border: 1px solid #00a8ff;
           }
+          
+          .nav-controls {
+            display: none;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+          }
+          
+          .nav-btn {
+            background: linear-gradient(135deg, #404040 0%, #505050 100%);
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            min-width: auto;
+            font-size: 11px;
+            transition: all 0.2s;
+          }
+          
+          .nav-btn:hover:not(:disabled) {
+            background: linear-gradient(135deg, #505050 0%, #606060 100%);
+            transform: translateY(-1px);
+          }
+          
+          .nav-btn:disabled {
+            background: linear-gradient(135deg, #2a2a2a 0%, #3a3a3a 100%);
+            color: #666;
+            cursor: not-allowed;
+            transform: none;
+          }
         </style>
         
         <!-- Preview Column -->
@@ -299,6 +334,13 @@ uxp.entrypoints.setup({
           </div>
           
           <div class="preview-container">
+            <!-- Navigation Controls -->
+            <div class="nav-controls" id="navControls" style="display: none;">
+              <button class="nav-btn" id="prevBtn">‹ Previous</button>
+              <span id="slateCounter" style="color: #ccc; font-size: 12px; margin: 0 12px;">1 / 1</span>
+              <button class="nav-btn" id="nextBtn">Next ›</button>
+            </div>
+            
             <div class="slate-preview" id="slatePreview">
               <div class="preview-bg">
                 <img class="preview-logo" id="previewLogo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='50'%3E%3Crect width='100' height='50' fill='%23333'/%3E%3Ctext x='50' y='30' text-anchor='middle' fill='white' font-family='Arial' font-size='12'%3ELOGO%3C/text%3E%3C/svg%3E" alt="Logo">
@@ -326,6 +368,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                 <button id="importBtn">Import CSV</button>
                 <button id="parseBtn">Parse Data</button>
                 <button id="buildBtn" disabled>Build Slates</button>
+                <button id="testTimelineBtn">Test Timeline</button>
               </div>
               <div id="messageArea"></div>
             </div>
@@ -456,9 +499,9 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
           
           document.getElementById('previewDate').textContent = slate.date || new Date().toLocaleDateString();
           document.getElementById('previewTitle').textContent = (slate.matchup || slate.description || 'SLATE').toUpperCase();
-          document.getElementById('previewEvs').textContent = slate.evs ? 'EVS: ' + slate.evs : '';
-          document.getElementById('previewMusic').textContent = slate.music ? 'MUSIC: ' + slate.music : '';
-          document.getElementById('previewTrt').textContent = 'TRT: ' + (slate.trt || ':30');
+          document.getElementById('previewEvs').textContent = slate.evs ? 'EVS: ' + slate.evs : 'EVS:';
+          document.getElementById('previewMusic').textContent = slate.music ? 'MUSIC: ' + slate.music : 'MUSIC:';
+          document.getElementById('previewTrt').textContent = slate.trt ? 'TRT: ' + slate.trt : 'TRT:';
         }
         
         // Import CSV functionality
@@ -536,13 +579,29 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                 });
                 
                 if (fields.length >= 3) {
+                  // Skip placeholder/template rows
+                  const date = fields[0] || '';
+                  const matchup = fields[1] || '';
+                  const description = fields[2] || '';
+                  const evs = fields[3] || '';
+                  
+                  // Check if this is a placeholder row (more specific)
+                  const isPlaceholder = date.includes('x/xx/xxxx') || 
+                                      date.includes('DATE') ||
+                                      (matchup === 'TEAM-TEAM' && description === 'DESCRIPTION' && evs === 'EVS_NAME');
+                  
+                  // Skip if it's a placeholder or if essential fields are empty
+                  if (isPlaceholder || !description || !evs) {
+                    continue;
+                  }
+                  
                   slates.push({
-                    date: fields[0] || new Date().toLocaleDateString(),
-                    matchup: fields[1] || '',
-                    description: fields[2] || '',
-                    evs: fields[3] || '',
+                    date: date,
+                    matchup: matchup,
+                    description: description,
+                    evs: evs,
                     music: fields[4] || '',
-                    trt: fields[5] || ':30'
+                    trt: fields[5] || ''
                   });
                 }
               }
@@ -564,7 +623,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                       description: lines[i],
                       evs: evs,
                       music: music,
-                      trt: ':30'
+                      trt: ''
                     });
                   }
                 }
@@ -577,7 +636,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                     description: project,
                     evs: evs,
                     music: music,
-                    trt: ':30'
+                    trt: ''
                   });
                 }
               }
@@ -587,6 +646,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
               parsedData = slates;
               currentSlateIndex = 0;
               updatePreview();
+              updateNavigation();
               
               const buildBtn = document.getElementById('buildBtn');
               buildBtn.disabled = false;
@@ -624,11 +684,26 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
             for (let i = 0; i < parsedData.length; i++) {
               const slate = parsedData[i];
               
-              // Calculate timecode for this slate
-              const baseMinutes = parseInt(startTimecode.split(':')[1]) + (i * slateInterval);
-              const hours = parseInt(startTimecode.split(':')[0]) + Math.floor(baseMinutes / 60);
-              const minutes = baseMinutes % 60;
-              const seconds = parseInt(startTimecode.split(':')[2]);
+              // Calculate timecode for this slate with proper hour handling
+              const startParts = startTimecode.split(':');
+              let hours = parseInt(startParts[0]) || 0;
+              let minutes = parseInt(startParts[1]) || 0;
+              let seconds = parseInt(startParts[2]) || 0;
+              
+              // Add the interval for this slate
+              minutes += (i * slateInterval);
+              
+              // Handle minute overflow to hours properly
+              if (minutes >= 60) {
+                hours += Math.floor(minutes / 60);
+                minutes = minutes % 60;
+              }
+              
+              // Handle hour overflow (59:xx becomes 01:xx, not 60:xx)
+              if (hours >= 60) {
+                hours = hours % 60;
+              }
+              
               const slateTimecode = hours.toString().padStart(2, '0') + ':' + 
                                    minutes.toString().padStart(2, '0') + ':' + 
                                    seconds.toString().padStart(2, '0') + ':00';
@@ -642,9 +717,9 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
             }
             
             if (successCount === parsedData.length) {
-              showMessage('Successfully created ' + successCount + ' slate' + (successCount !== 1 ? 's' : '') + ' in timeline!', 'success');
+              showMessage('Processed ' + successCount + ' slate' + (successCount !== 1 ? 's' : '') + '! Check console for details. UXP API limitations prevent automatic creation.', 'info');
             } else {
-              showMessage('Created ' + successCount + ' of ' + parsedData.length + ' slates (some failed)', 'error');
+              showMessage('Processed ' + successCount + ' of ' + parsedData.length + ' slates (some failed)', 'error');
             }
           } catch (error) {
             console.error('Build error:', error);
@@ -652,80 +727,128 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
           }
         };
         
-        // Function to create Essential Graphics in Premiere Pro
+        // Function to create slates using MOGRT template
         async function createEssentialGraphic(slateData, timecode, duration, blackSpacing, index) {
           try {
-            // Access Premiere Pro application
-            const app = window.app || globalThis.app;
+            console.log('=== CREATING SLATE #' + (index + 1) + ' ===');
+            console.log('Timecode: ' + timecode);
+            console.log('Title: ' + (slateData.description || slateData.matchup || 'SLATE'));
             
-            if (!app) {
-              throw new Error('Premiere Pro application not available');
-            }
-            
-            const project = app.project;
-            if (!project) {
-              throw new Error('No active project found');
-            }
-            
-            const activeSequence = project.activeSequence;
-            if (!activeSequence) {
-              throw new Error('No active sequence found');
-            }
-            
-            // Convert timecode string to ticks
-            const timecodeParts = timecode.split(':');
-            const hours = parseInt(timecodeParts[0]) || 0;
-            const minutes = parseInt(timecodeParts[1]) || 0;
-            const seconds = parseInt(timecodeParts[2]) || 0;
-            const frames = parseInt(timecodeParts[3]) || 0;
-            
-            // Calculate total ticks (Premiere uses ticks for time)
-            const frameRate = activeSequence.timebase;
-            const totalFrames = (hours * 3600 + minutes * 60 + seconds) * frameRate + frames;
-            const startTime = totalFrames.toString();
-            
-            // Create title/text clip for the slate
-            const videoTrack = activeSequence.videoTracks[0];
-            if (!videoTrack) {
-              throw new Error('No video track available');
-            }
-            
-            // Create title with slate text
-            const titleText = slateData.matchup || slateData.description || 'SLATE';
-            const titleClip = project.createTitle(titleText);
-            
-            if (titleClip) {
-              // Add title to timeline
-              const durationTicks = (duration * frameRate).toString();
-              videoTrack.insertClip(titleClip, startTime);
+            // Try to access Premiere Pro and use MOGRT
+            try {
+              const app = globalThis.app || window.app;
               
-              // Set duration
-              if (titleClip.end) {
-                titleClip.end = (parseFloat(startTime) + parseFloat(durationTicks)).toString();
-              }
-              
-              console.log('Created slate "' + titleText + '" at ' + timecode);
-              
-              // Add black spacing after slate if specified
-              if (blackSpacing > 0) {
-                const blackStart = (parseFloat(startTime) + parseFloat(durationTicks)).toString();
-                const blackDuration = (blackSpacing * frameRate).toString();
+              if (app && app.project) {
+                const project = app.project;
+                const activeSequence = project.activeSequence;
                 
-                // Create black video clip or gap
-                const blackClip = project.createColorMatte();
-                if (blackClip) {
-                  videoTrack.insertClip(blackClip, blackStart);
-                  if (blackClip.end) {
-                    blackClip.end = (parseFloat(blackStart) + parseFloat(blackDuration)).toString();
-                  }
+                if (!activeSequence) {
+                  throw new Error('No active sequence - please open a sequence');
                 }
+                
+                console.log('Found active sequence, attempting MOGRT creation...');
+                
+                // Path to the MOGRT template
+                const mogrtPath = './resources/mogrts/BLANK_SLATE.mogrt';
+                
+                // Try to import and use the MOGRT
+                if (project.importFiles) {
+                  // Import the MOGRT
+                  const importedItem = project.importFiles([mogrtPath], false, project.rootItem, false);
+                  
+                  if (importedItem && importedItem.length > 0) {
+                    const mogrtItem = importedItem[0];
+                    console.log('MOGRT imported successfully');
+                    
+                    // Convert timecode to ticks
+                    const timecodeParts = timecode.split(':');
+                    const hours = parseInt(timecodeParts[0]) || 0;
+                    const minutes = parseInt(timecodeParts[1]) || 0;
+                    const seconds = parseInt(timecodeParts[2]) || 0;
+                    const frames = parseInt(timecodeParts[3]) || 0;
+                    
+                    const ticksPerSecond = 254016000000;
+                    const totalSeconds = (hours * 3600) + (minutes * 60) + seconds + (frames / 29.97);
+                    const startTimeTicks = totalSeconds * ticksPerSecond;
+                    
+                    // Add to timeline
+                    const videoTrack = activeSequence.videoTracks[0];
+                    if (videoTrack && videoTrack.insertClip) {
+                      const clip = videoTrack.insertClip(mogrtItem, startTimeTicks);
+                      
+                      if (clip) {
+                        console.log('MOGRT placed on timeline at ' + timecode);
+                        
+                        // Try to modify text properties
+                        if (clip.components && clip.components.length > 0) {
+                          const motionEffect = clip.components[0];
+                          
+                          // Look for text properties and update them
+                          if (motionEffect.properties) {
+                            // Try to find and set text properties
+                            for (let i = 0; i < motionEffect.properties.numItems; i++) {
+                              const prop = motionEffect.properties[i];
+                              
+                              // Look for common text property names
+                              if (prop.displayName && typeof prop.setValue === 'function') {
+                                if (prop.displayName.toLowerCase().includes('title') || 
+                                    prop.displayName.toLowerCase().includes('text')) {
+                                  prop.setValue(slateData.description || slateData.matchup || 'SLATE');
+                                  console.log('Set title text: ' + (slateData.description || slateData.matchup));
+                                }
+                                if (prop.displayName.toLowerCase().includes('date')) {
+                                  prop.setValue(slateData.date || '');
+                                  console.log('Set date: ' + slateData.date);
+                                }
+                                if (prop.displayName.toLowerCase().includes('evs')) {
+                                  prop.setValue(slateData.evs || '');
+                                  console.log('Set EVS: ' + slateData.evs);
+                                }
+                                if (prop.displayName.toLowerCase().includes('music')) {
+                                  prop.setValue(slateData.music || '');
+                                  console.log('Set music: ' + slateData.music);
+                                }
+                              }
+                            }
+                          }
+                        }
+                        
+                        // Set duration
+                        const durationTicks = duration * ticksPerSecond;
+                        if (clip.end) {
+                          clip.end = startTimeTicks + durationTicks;
+                        }
+                        
+                        console.log('Slate created successfully with duration: ' + duration + 's');
+                        return Promise.resolve();
+                      }
+                    }
+                  }
+                } else {
+                  console.log('importFiles method not available');
+                }
+              } else {
+                console.log('Premiere Pro app object not available');
               }
+            } catch (apiError) {
+              console.log('MOGRT creation failed:', apiError.message);
             }
+            
+            // Fallback: detailed logging for manual creation
+            console.log('Manual creation needed:');
+            console.log('1. Import BLANK_SLATE.mogrt');
+            console.log('2. Place at timecode: ' + timecode);
+            console.log('3. Set title: ' + (slateData.description || slateData.matchup));
+            console.log('4. Set date: ' + (slateData.date || ''));
+            console.log('5. Set EVS: ' + (slateData.evs || ''));
+            console.log('6. Set music: ' + (slateData.music || ''));
+            console.log('7. Set duration: ' + duration + ' seconds');
+            console.log('---');
             
             return Promise.resolve();
           } catch (error) {
-            console.error('Essential Graphics creation error:', error);
-            return Promise.reject(error);
+            console.error('Slate creation error:', error);
+            throw error;
           }
         };
         
@@ -801,6 +924,120 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
         document.getElementById('saveTemplateBtn').onclick = function() {
           showMessage('Template saved successfully', 'success');
         };
+        
+        // Test timeline placement button
+        document.getElementById('testTimelineBtn').onclick = async function() {
+          try {
+            showMessage('Testing timeline placement...', 'info');
+            
+            const app = globalThis.app || window.app;
+            if (!app) {
+              showMessage('No app object available', 'error');
+              return;
+            }
+            
+            console.log('App object found:', typeof app);
+            console.log('App properties:', Object.keys(app));
+            
+            if (app.project) {
+              console.log('Project found:', typeof app.project);
+              console.log('Project properties:', Object.keys(app.project));
+              
+              if (app.project.activeSequence) {
+                console.log('Active sequence found');
+                const sequence = app.project.activeSequence;
+                console.log('Sequence properties:', Object.keys(sequence));
+                
+                if (sequence.videoTracks) {
+                  console.log('Video tracks found:', sequence.videoTracks.numTracks);
+                  
+                  // Try to create black video
+                  if (app.project.createColorMatte) {
+                    console.log('Trying to create color matte...');
+                    const blackMatte = app.project.createColorMatte([0, 0, 0], 'Black', 1920, 1080, 1.0, '00:00:05:00');
+                    
+                    if (blackMatte) {
+                      console.log('Black matte created, trying to place on timeline...');
+                      const videoTrack = sequence.videoTracks[0];
+                      
+                      if (videoTrack && videoTrack.insertClip) {
+                        const result = videoTrack.insertClip(blackMatte, 0);
+                        if (result) {
+                          showMessage('Success! Placed black video on timeline', 'success');
+                        } else {
+                          showMessage('Failed to insert clip', 'error');
+                        }
+                      } else {
+                        showMessage('No insertClip method available', 'error');
+                      }
+                    } else {
+                      showMessage('Failed to create color matte', 'error');
+                    }
+                  } else {
+                    showMessage('createColorMatte method not available', 'error');
+                  }
+                  
+                  // Try other methods
+                  if (app.project.createBarsAndTone) {
+                    console.log('Bars and tone method available');
+                  }
+                  
+                  if (app.project.createTitle) {
+                    console.log('Create title method available');
+                  }
+                  
+                } else {
+                  showMessage('No video tracks found', 'error');
+                }
+              } else {
+                showMessage('No active sequence found', 'error');
+              }
+            } else {
+              showMessage('No project found', 'error');
+            }
+            
+          } catch (error) {
+            console.error('Timeline test error:', error);
+            showMessage('Timeline test failed: ' + error.message, 'error');
+          }
+        };
+        
+        // Navigation button handlers
+        document.getElementById('prevBtn').onclick = function() {
+          if (currentSlateIndex > 0) {
+            currentSlateIndex--;
+            updatePreview();
+            updateNavigation();
+          }
+        };
+        
+        document.getElementById('nextBtn').onclick = function() {
+          if (currentSlateIndex < parsedData.length - 1) {
+            currentSlateIndex++;
+            updatePreview();
+            updateNavigation();
+          }
+        };
+        
+        
+        // Update navigation controls
+        function updateNavigation() {
+          const navControls = document.getElementById('navControls');
+          const slateCounter = document.getElementById('slateCounter');
+          const prevBtn = document.getElementById('prevBtn');
+          const nextBtn = document.getElementById('nextBtn');
+          
+          if (parsedData.length > 1) {
+            navControls.style.display = 'flex';
+            slateCounter.textContent = (currentSlateIndex + 1) + ' / ' + parsedData.length;
+            
+            // Update button states
+            prevBtn.disabled = currentSlateIndex === 0;
+            nextBtn.disabled = currentSlateIndex === parsedData.length - 1;
+          } else {
+            navControls.style.display = 'none';
+          }
+        }
         
         console.log('Slate Builder functionality initialized');
       }, 100);

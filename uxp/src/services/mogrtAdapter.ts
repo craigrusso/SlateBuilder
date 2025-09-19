@@ -1,4 +1,5 @@
 import { SlateSpec, Typography, ParsedInput } from '../types/models';
+import { framesToTicks, getSequenceFps } from '../lib/premiere';
 
 // Use UXP's premiere API via `uxp.premierepro` for consistency
 declare const require: (module: string) => any;
@@ -13,12 +14,14 @@ export interface MogrtTemplate {
 }
 
 export const DEFAULT_MOGRT_TEMPLATE: MogrtTemplate = {
-  path: '../resources/mogrts/slate4layer.mogrt',
+  path: 'resources/mogrts/BLANK_SLATE.mogrt',
   projectField: 'Project Name',
   evsField: 'EVS Name', 
   musicField: 'Music Cut',
   titleField: 'Slate Title',
 };
+
+const mogrtCache = new Map<string, any>();
 
 export async function insertMogrtSlate(
   spec: SlateSpec,
@@ -31,7 +34,7 @@ export async function insertMogrtSlate(
     const mogrtPath = await resolveTemplatePath(template.path);
     
     if (!mogrtPath) {
-      throw new Error(`Mogrt template not found: ${mogrtPath}`);
+      throw new Error(`Mogrt template not found: ${template.path}`);
     }
 
     const mogrtClip = await importAndInsertMogrt(mogrtPath, spec, sequence);
@@ -57,26 +60,160 @@ async function importAndInsertMogrt(
   spec: SlateSpec,
   sequence: any
 ): Promise<any> {
-  let mogrtItem;
-  
-  try {
-    mogrtItem = await app.project.importFiles([mogrtPath]);
-    if (!mogrtItem || mogrtItem.length === 0) {
-      throw new Error('Failed to import mogrt file');
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    throw new Error(`Mogrt import failed: ${message}`);
+  const projectItem = await getOrImportMogrtItem(mogrtPath);
+
+  if (!projectItem) {
+    throw new Error('Failed to locate mogrt project item after import');
   }
 
   try {
-    const clip = await sequence.videoTracks[0].insertClip(mogrtItem[0], spec.inFrames);
-    clip.end = spec.outFrames;
+    const primaryTrack = sequence?.videoTracks?.[0];
+    if (!primaryTrack || typeof primaryTrack.insertClip !== 'function') {
+      throw new Error('Primary video track unavailable for mogrt insertion');
+    }
+
+    const fps = getSequenceFps(sequence);
+    const slateInTicks = framesToTicks(spec.inFrames, fps);
+    const slateOutTicks = framesToTicks(spec.outFrames, fps);
+
+    const clip = await primaryTrack.insertClip(projectItem, slateInTicks);
+    clip.end = slateOutTicks;
     return clip;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     throw new Error(`Failed to insert mogrt clip: ${message}`);
   }
+}
+
+async function getOrImportMogrtItem(mogrtPath: string): Promise<any | null> {
+  if (mogrtCache.has(mogrtPath)) {
+    return mogrtCache.get(mogrtPath);
+  }
+
+  let projectItem = await findProjectItemForPath(mogrtPath);
+
+  if (!projectItem) {
+    try {
+      const importResult = await app.project.importFiles([mogrtPath]);
+      if (Array.isArray(importResult) && importResult.length > 0) {
+        projectItem = importResult[0];
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      console.warn(`Mogrt import reported an error: ${message}`);
+    }
+  }
+
+  if (!projectItem) {
+    projectItem = await findProjectItemForPath(mogrtPath);
+  }
+
+  if (projectItem) {
+    mogrtCache.set(mogrtPath, projectItem);
+  }
+
+  return projectItem ?? null;
+}
+
+async function findProjectItemForPath(mogrtPath: string): Promise<any | null> {
+  try {
+    const root = app.project?.rootItem;
+    if (!root?.children) {
+      return null;
+    }
+
+    const candidateNames = buildMogrtNameCandidates(mogrtPath);
+    const stack: any[] = [root];
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+      const children = toChildArray(current?.children);
+
+      for (const child of children) {
+        const childName = safeString(child?.name);
+        if (childName && candidateNames.has(childName.toLowerCase())) {
+          return child;
+        }
+
+        if (hasChildren(child)) {
+          stack.push(child);
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('Failed to search project for mogrt item:', error);
+  }
+
+  return null;
+}
+
+function buildMogrtNameCandidates(mogrtPath: string): Set<string> {
+  const normalized = mogrtPath.replace(/\\\\/g, '/');
+  const fileName = normalized.split('/').pop() ?? mogrtPath;
+  const baseName = fileName.replace(/\.mogrt$/i, '');
+  return new Set([fileName.toLowerCase(), baseName.toLowerCase()]);
+}
+
+function toChildArray(children: any): any[] {
+  if (!children) {
+    return [];
+  }
+  if (Array.isArray(children)) {
+    return children;
+  }
+  try {
+    if (typeof children.length === 'number') {
+      return Array.from({ length: children.length }, (_, index) => children[index]);
+    }
+    if (typeof children.numItems === 'number') {
+      const buffer: any[] = [];
+      for (let i = 0; i < children.numItems; i += 1) {
+        buffer.push(children[i]);
+      }
+      return buffer;
+    }
+  } catch (error) {
+    console.warn('Unable to enumerate project children:', error);
+  }
+  return [];
+}
+
+function hasChildren(item: any): boolean {
+  if (!item) {
+    return false;
+  }
+  const childContainer = item.children;
+  if (!childContainer) {
+    return false;
+  }
+  try {
+    if (Array.isArray(childContainer)) {
+      return childContainer.length > 0;
+    }
+    if (typeof childContainer.length === 'number') {
+      return childContainer.length > 0;
+    }
+    if (typeof childContainer.numItems === 'number') {
+      return childContainer.numItems > 0;
+    }
+  } catch (error) {
+    console.warn('Unable to inspect child container:', error);
+  }
+  return false;
+}
+
+function safeString(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (value != null && typeof value === 'object') {
+    try {
+      return String(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 async function configureMogrtText(
@@ -91,11 +228,13 @@ async function configureMogrtText(
       throw new Error('Clip does not have Essential Graphics properties');
     }
 
+    const slateData = data.items[spec.index - 1];
+
     const textMappings = [
-      { field: template.projectField, value: data.project },
-      { field: template.evsField, value: data.evs },
-      { field: template.musicField, value: data.music },
-      { field: template.titleField, value: spec.title },
+      { field: template.projectField, value: slateData?.project ?? data.project },
+      { field: template.evsField, value: slateData?.evs ?? data.evs },
+      { field: template.musicField, value: slateData?.music ?? data.music },
+      { field: template.titleField, value: slateData?.title ?? spec.title },
     ];
 
     for (const mapping of textMappings) {

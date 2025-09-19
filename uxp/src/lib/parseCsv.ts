@@ -1,9 +1,8 @@
-import { ParsedInput } from '../types/models';
+import { ParsedInput, SlateTitle } from '../types/models';
 import { stripBom } from './parseTxt';
 
 export interface CsvParseOptions {
   delimiter?: string;
-  columnIndex?: number;
   hasHeader?: boolean;
   titleColumnIndex?: number;
 }
@@ -78,7 +77,6 @@ export function parseCsvLine(line: string, delimiter: string = ','): string[] {
 export function parseCsv(content: string, options: CsvParseOptions = {}): ParsedInput {
   const {
     delimiter = ',',
-    columnIndex = 0,
     hasHeader = false,
     titleColumnIndex = 0,
   } = options;
@@ -100,32 +98,29 @@ export function parseCsv(content: string, options: CsvParseOptions = {}): Parsed
   }
 
   const parsedLines = dataLines.map(line => parseCsvLine(line, delimiter));
-  
   const maxColumns = Math.max(...parsedLines.map(row => row.length));
-  if (columnIndex >= maxColumns) {
-    throw new Error(`Column index ${columnIndex} exceeds available columns (${maxColumns})`);
-  }
+  const safeTitleIndex = titleColumnIndex >= 0 && titleColumnIndex < maxColumns ? titleColumnIndex : 0;
 
-  const isSingleColumn = parsedLines.every(row => row.length === 1);
-  
-  if (isSingleColumn) {
-    const values = parsedLines.map(row => row[0] || '');
-    return {
-      project: values[0] || '',
-      evs: values[1] || '',
-      music: values[2] || '',
-      titles: values.slice(3).filter(title => title.length > 0),
-    };
-  }
+  const values = parsedLines.map(row => row.map(cell => cell || ''));
 
-  const targetColumn = titleColumnIndex < maxColumns ? titleColumnIndex : 0;
-  const values = parsedLines.map(row => row[targetColumn] || '');
+  const project = values[0]?.[0] || '';
+  const evs = values[1]?.[0] || '';
+  const music = values[2]?.[0] || '';
+
+  const items: SlateTitle[] = values.slice(3).map((row) => ({
+    title: row[safeTitleIndex] || row[0] || '',
+    project,
+    evs,
+    music,
+    date: row.length > 1 ? row[1] : undefined,
+    notes: row.length > 2 ? row[2] : undefined,
+  })).filter(item => item.title.length > 0);
 
   return {
-    project: values[0] || '',
-    evs: values[1] || '',
-    music: values[2] || '',
-    titles: values.slice(3).filter(title => title.length > 0),
+    project,
+    evs,
+    music,
+    items,
   };
 }
 

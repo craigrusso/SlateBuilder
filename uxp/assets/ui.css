@@ -188,6 +188,27 @@ body {
   white-space: nowrap;
 }
 
+.logo-controls .control-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--spacing-sm);
+}
+
+.logo-controls .control-row span.path-value {
+  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logo-controls .hint {
+  margin-top: var(--spacing-sm);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 /* Form Elements */
 input, select, textarea {
   background: var(--bg-primary);
@@ -386,6 +407,12 @@ button.secondary {
   justify-content: center;
   padding: var(--spacing-md);
   border-top: 1px solid var(--border-color);
+  background-color: var(--bg-secondary);
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  min-height: 60px;
+  align-items: center;
 }
 
 .build-button, .undo-button {

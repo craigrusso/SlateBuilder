@@ -6,6 +6,12 @@ class SlateBuilderCEP {
         this.mogrtDefaults = null;
         this.jsxReady = false;
         this.currentSlateIndex = 0; // Current preview slate index
+        this.logoFile = null; // Cached logo metadata
+        this.cachedExtensionPath = null;
+        this.nodeCache = {};
+        this.defaultLogoDataURI = null;
+        this.embeddedLogoInfo = null;
+        this.latestDiagnosticsLog = '';
         
         // Wait for CEP to be available before initializing CSInterface
         this.waitForCEP().then(() => {
@@ -52,33 +58,36 @@ class SlateBuilderCEP {
 
             // Initialize UI immediately so buttons work even if JSX load fails
             this.initializeUI();
-            this.loadMOGRTDefaults();
-            this.loadExistingLogo();
             this.loadSavedSettings();
+            if (!this.logoFile) {
+                this.loadExistingLogo();
+            }
 
             // First paint of preview once controls exist
             setTimeout(() => this.updatePreview(), 150);
 
-            // Try direct function injection first (most reliable for Premiere 2025)
-            this.injectCriticalFunctions()
+            // For Premiere Pro 2025, use injection as primary method (most reliable)
+            console.log('Using injection method as primary for Premiere Pro 2025...');
+            this.injectJSXFromFiles()
                 .then(() => {
                     this.jsxReady = true;
-                    console.log('✅ Critical functions injected directly');
+                    console.log('✅ JSX files injected successfully (primary method)');
                     this.showMessage('JSX functions loaded successfully', 'success');
                 })
                 .catch(async (error) => {
-                    console.warn('Direct injection failed, trying file loading:', error);
-                    // Fallback to file loading methods
+                    console.warn('File injection failed, trying direct function injection:', error);
                     try {
-                        await this.loadJSXFilesRobust();
+                        await this.injectCriticalFunctions();
                         this.jsxReady = true;
-                        console.log('✅ JSX files loaded via robust loader');
+                        console.log('✅ Critical functions injected directly (fallback)');
+                        this.showMessage('JSX functions loaded (limited mode)', 'info');
                     } catch (e) {
-                        console.warn('Robust loader failed, trying file injection:', e);
+                        console.warn('Direct injection failed, trying robust loader:', e);
                         try {
-                            await this.injectJSXFromFiles();
+                            await this.loadJSXFilesRobust();
                             this.jsxReady = true;
-                            console.log('✅ JSX files injected successfully');
+                            console.log('✅ JSX files loaded via robust loader (last resort)');
+                            this.showMessage('JSX functions loaded (compatibility mode)', 'info');
                         } catch (e2) {
                             console.error('All JSX loading methods failed:', e2);
                             this.showMessage('JSX load failed. Extension will run in limited mode.', 'error');
@@ -90,6 +99,110 @@ class SlateBuilderCEP {
         } catch (error) {
             console.error('Failed to initialize SlateBuilderCEP:', error);
             this.showMessage('Extension initialization failed: ' + error.message, 'error');
+        }
+    }
+
+    getNodeModule(name) {
+        if (!name) return null;
+        if (this.nodeCache && this.nodeCache[name]) {
+            return this.nodeCache[name];
+        }
+
+        try {
+            if (window.require) {
+                const mod = window.require(name);
+                if (mod) {
+                    this.nodeCache[name] = mod;
+                    return mod;
+                }
+            }
+        } catch (error) {
+            console.warn(`Node module '${name}' unavailable:`, error);
+        }
+        return null;
+    }
+
+    normalizeExtensionPath(rawPath) {
+        if (!rawPath) return '';
+        let normalized = String(rawPath);
+        if (normalized.indexOf('file://') === 0) {
+            normalized = normalized.replace(/^file:\/\//, '');
+        }
+        try {
+            normalized = decodeURI(normalized);
+        } catch (e) {
+            // Leave as-is if decoding fails
+        }
+        return normalized;
+    }
+
+    getExtensionRoot() {
+        if (this.cachedExtensionPath) {
+            return this.cachedExtensionPath;
+        }
+        try {
+            const rawPath = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION);
+            this.cachedExtensionPath = this.normalizeExtensionPath(rawPath);
+            return this.cachedExtensionPath;
+        } catch (error) {
+            console.warn('Failed to resolve extension root:', error);
+            return '';
+        }
+    }
+
+    ensureDirectory(dirPath) {
+        if (!dirPath) return false;
+        const fs = this.getNodeModule('fs');
+        if (!fs) return false;
+        try {
+            if (!fs.existsSync(dirPath)) {
+                fs.mkdirSync(dirPath, { recursive: true });
+            }
+            return true;
+        } catch (error) {
+            console.warn('Failed to ensure directory:', dirPath, error);
+            return false;
+        }
+    }
+
+    joinPath(...parts) {
+        const path = this.getNodeModule('path');
+        if (path) {
+            return path.join.apply(path, parts);
+        }
+        return parts.join('/');
+    }
+
+    readFileBinary(pathname) {
+        const fs = this.getNodeModule('fs');
+        if (!fs) return null;
+        try {
+            return fs.readFileSync(pathname);
+        } catch (error) {
+            console.warn('Failed to read file:', pathname, error);
+            return null;
+        }
+    }
+
+    writeFileBinary(pathname, buffer) {
+        const fs = this.getNodeModule('fs');
+        if (!fs) return false;
+        try {
+            fs.writeFileSync(pathname, buffer);
+            return true;
+        } catch (error) {
+            console.warn('Failed to write file:', pathname, error);
+            return false;
+        }
+    }
+
+    pathExists(pathname) {
+        const fs = this.getNodeModule('fs');
+        if (!fs) return false;
+        try {
+            return fs.existsSync(pathname);
+        } catch (_) {
+            return false;
         }
     }
     
@@ -235,6 +348,9 @@ class SlateBuilderCEP {
                     console.log(`${filename} load result:`, result);
                     if (!result || result === 'EvalScript error.' || result.indexOf('ERROR:') === 0 || result.indexOf('FILE_NOT_FOUND:') === 0) {
                         loadErrors.push(filename);
+                        try { this.diagLog && this.diagLog(`JSX robust load ${filename}: ${result || 'no result'}`); } catch(_) {}
+                    } else {
+                        try { this.diagLog && this.diagLog(`JSX robust load ${filename}: OK`); } catch(_) {}
                     }
                     resolve();
                 });
@@ -247,6 +363,7 @@ class SlateBuilderCEP {
         if (!okBuild && !okParse) {
             const msg = `JSX load warnings: ${loadErrors.join(', ')}. First missing/failed: ${jsxDir + (loadErrors[0] || '')}`;
             this.showMessage(msg, 'error');
+            try { this.diagLog && this.diagLog('Robust loader summary: ' + msg); } catch(_) {}
             throw new Error('JSX failed to load');
         }
 
@@ -467,6 +584,54 @@ function parseCSVLine(line) {
 function testJSX() {
     return JSON.stringify({ok: true, message: "JSX is working"});
 }
+
+function testBuildSingleSlate() {
+    try {
+        $.writeln("=== TEST BUILD SINGLE SLATE ===");
+        
+        // Check project status
+        if (!app.project) {
+            return JSON.stringify({ok: false, error: "No project open"});
+        }
+        if (!app.project.activeSequence) {
+            return JSON.stringify({ok: false, error: "No active sequence"});
+        }
+        
+        $.writeln("Project and sequence OK");
+        
+        // Test data
+        var testData = {
+            parsedData: {
+                type: 'smart',
+                project: 'TEST PROJECT',
+                evs: 'TEST EVS',
+                music: 'TEST MUSIC',
+                items: [{
+                    title: 'Test Slate Title',
+                    evs: 'TEST EVS',
+                    music: 'TEST MUSIC',
+                    date: '9/15/2025',
+                    project: 'TEST PROJECT'
+                }]
+            },
+            slateDuration: 5,
+            blackDuration: 5,
+            mogrtPath: null
+        };
+        
+        $.writeln("Test data prepared");
+        
+        // Try to build just one slate
+        var result = buildSlatesInTimeline(JSON.stringify(testData));
+        $.writeln("Build result: " + result);
+        
+        return result;
+        
+    } catch(e) {
+        $.writeln("Error in testBuildSingleSlate: " + e.toString());
+        return JSON.stringify({ok: false, error: String(e)});
+    }
+}
         `;
         
         await new Promise((resolve) => {
@@ -490,25 +655,6 @@ function testJSX() {
         });
     }
     
-    async testJSXFunctions() {
-        console.log('Testing JSX function availability...');
-        
-        const testFunctions = ['parseInput', 'testJSX', 'buildSlates'];
-        
-        for (const funcName of testFunctions) {
-            await new Promise((resolve) => {
-                this.cs.evalScript(`typeof ${funcName}`, (result) => {
-                    if (result === 'function') {
-                        console.log(`✅ ${funcName} function available`);
-                    } else {
-                        console.error(`❌ ${funcName} function not available (type: ${result})`);
-                    }
-                    resolve();
-                });
-            });
-        }
-    }
-    
     initializeUI() {
         const importBtn = document.getElementById('importBtn');
         const parseBtn = document.getElementById('parseBtn');
@@ -519,12 +665,16 @@ function testJSX() {
         if (buildBtn) buildBtn.onclick = () => this.buildSlates();
         const diagTop = document.getElementById('diagToggleTopBtn');
         if (diagTop) diagTop.onclick = () => { this.scrollToDiagnostics(); };
-        
-        // Dev-only ExtendScript test disabled in production
-        
+
         // Logo controls
-        document.getElementById('loadLogoBtn').onclick = () => this.loadLogo();
-        document.getElementById('saveTemplateBtn').onclick = () => this.saveTemplate();
+        const loadLogoBtn = document.getElementById('loadLogoBtn');
+        if (loadLogoBtn) {
+            loadLogoBtn.onclick = () => this.loadLogo();
+        }
+        const saveTemplateBtn = document.getElementById('saveTemplateBtn');
+        if (saveTemplateBtn) {
+            saveTemplateBtn.onclick = () => this.saveTemplate();
+        }
         
         // Slider controls
         this.initializeSliders();
@@ -541,6 +691,8 @@ function testJSX() {
         // Diagnostics hooks
         this.initializeDiagnostics();
     }
+
+    
     
     initializeSliders() {
         // Position X slider
@@ -674,14 +826,30 @@ function testJSX() {
             btn.style.marginLeft = '8px';
             btn.onclick = () => { this.scrollToDiagnostics(); this.runDiagnosticsSelfTest(); };
             messageArea.appendChild(btn);
+
+            if (this.latestDiagnosticsLog) {
+                const viewBtn = document.createElement('button');
+                viewBtn.textContent = 'View Log';
+                viewBtn.className = 'small-btn';
+                viewBtn.style.marginLeft = '8px';
+                viewBtn.onclick = () => this.openDiagnosticsWindow();
+                messageArea.appendChild(viewBtn);
+
+                const copyBtn = document.createElement('button');
+                copyBtn.textContent = 'Copy Log';
+                copyBtn.className = 'small-btn';
+                copyBtn.style.marginLeft = '8px';
+                copyBtn.onclick = () => this.copyDiagnosticsToClipboard(this.latestDiagnosticsLog);
+                messageArea.appendChild(copyBtn);
+            }
         }
         messageArea.className = type;
         messageArea.style.display = 'block';
         
-        if (type === 'success' || type === 'error') {
+        if (type === 'success') {
             setTimeout(() => {
                 messageArea.style.display = 'none';
-            }, 5000);
+            }, 4000);
         }
     }
 
@@ -747,31 +915,33 @@ function testJSX() {
             }
 
             // Convert to CEP format - NO DEFAULT VALUES, use blanks
+            const normalizedItems = parsed.titles.map((titleObj) => {
+                if (typeof titleObj === 'string') {
+                    return {
+                        title: titleObj,
+                        evs: parsed.evs || '',
+                        music: parsed.music || '',
+                        date: '',
+                        project: parsed.project || ''
+                    };
+                }
+                return {
+                    title: titleObj.title,
+                    evs: titleObj.evs || parsed.evs || '',
+                    music: titleObj.music || parsed.music || '',
+                    date: titleObj.date || '',
+                    project: parsed.project || ''
+                };
+            });
+
             this.parsedData = {
                 project: parsed.project || '',
                 evs: parsed.evs || '',
                 music: parsed.music || '',
                 type: isCSV ? 'csv' : 'smart',
-                items: parsed.titles.map((titleObj, index) => {
-                    // Handle both old string format and new object format
-                    if (typeof titleObj === 'string') {
-                        return {
-                            title: titleObj,
-                            evs: parsed.evs || '',
-                            music: parsed.music || '', 
-                            date: '',
-                            project: parsed.project || ''
-                        };
-                    } else {
-                        return {
-                            title: titleObj.title,
-                            evs: titleObj.evs || parsed.evs || '',
-                            music: titleObj.music || parsed.music || '',
-                            date: titleObj.date || '',
-                            project: parsed.project || ''
-                        };
-                    }
-                })
+                items: normalizedItems,
+                titles: normalizedItems, // Maintain compatibility with legacy JSX expectations
+                hasDetailedData: parsed.hasDetailedData === true
             };
 
             const itemCount = this.parsedData.items.length;
@@ -868,13 +1038,20 @@ function testJSX() {
             this.diagLog('Host env: ' + JSON.stringify(env));
         } catch (e) { this.diagLog('Host info error: ' + e.message); }
         try {
-            const api = window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion ? window.__adobe_cep__.getAPIVersion() : 'n/a';
-            this.diagLog('CEP API version: ' + api);
+            // Prefer CSInterface wrapper; fallback to cep.versions or __adobe_cep__
+            let api = this.cs.getAPIVersion ? this.cs.getAPIVersion() : null;
+            if (!api && window.cep && window.cep.versions) {
+                api = String(window.cep.versions.CEP || 'n/a');
+            }
+            if (!api && window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion) {
+                api = window.__adobe_cep__.getAPIVersion();
+            }
+            this.diagLog('CEP API version: ' + (api || 'n/a'));
         } catch (e) { this.diagLog('CEP API error: ' + e.message); }
     }
 
     getCEPLogPath() {
-        // Best-effort compose of CEPHtmlEngine log path
+        // Compose CEPHtmlEngine log path robustly across hosts
         const env = this.cs.getHostEnvironment ? this.cs.getHostEnvironment() : null;
         const appVer = env && env.appVersion ? env.appVersion : '0.0.0';
         // Derive home dir from extension path if Node is unavailable
@@ -882,7 +1059,9 @@ function testJSX() {
         const normExt = String(rawExt).replace(/^file:\/\//,'');
         const segs = normExt.split('/');
         const home = segs.length > 2 ? ('/' + segs[1] + '/' + segs[2]) : '~';
-        const api = (window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion) ? window.__adobe_cep__.getAPIVersion() : '12.0.0';
+        // Prefer CSInterface wrapper for API version
+        let api = '12.0.0';
+        try { api = (this.cs.getAPIVersion && this.cs.getAPIVersion()) || api; } catch(_) {}
         const apiMajor = String(api).split('.')[0] || '12';
         // Example: ~/Library/Logs/CSXS/CEPHtmlEngine12-PPRO-25.3.0-com.slatebuilder.panel.log
         const path = `${home}/Library/Logs/CSXS/CEPHtmlEngine${apiMajor}-PPRO-${appVer}-com.slatebuilder.panel.log`;
@@ -899,9 +1078,13 @@ function testJSX() {
         const p = this.getCEPLogPath();
         try {
             const url = 'file://' + p.replace(/ /g, '%20');
-            if (window.__adobe_cep__ && window.__adobe_cep__.openURLInDefaultBrowser) {
+            // Prefer cep.util if available (CEP 8+)
+            if (window.cep && window.cep.util && typeof window.cep.util.openURLInDefaultBrowser === 'function') {
+                window.cep.util.openURLInDefaultBrowser(url);
+                this.diagLog('Opening via cep.util: ' + url);
+            } else if (window.__adobe_cep__ && typeof window.__adobe_cep__.openURLInDefaultBrowser === 'function') {
                 window.__adobe_cep__.openURLInDefaultBrowser(url);
-                this.diagLog('Opening: ' + url);
+                this.diagLog('Opening via __adobe_cep__: ' + url);
             } else {
                 this.diagLog('openURLInDefaultBrowser not available');
             }
@@ -929,6 +1112,24 @@ function testJSX() {
             document.body.appendChild(ta); ta.select(); document.execCommand('copy');
             document.body.removeChild(ta); cb();
         } catch (e) { this.diagLog('Clipboard copy failed: ' + e.message); }
+    }
+
+    copyDiagnosticsToClipboard(content) {
+        const text = typeof content === 'string' ? content : String(content || '');
+        if (!text) {
+            this.diagLog('Diagnostics copy requested but log is empty.');
+            return;
+        }
+        const notify = () => this.showMessage('Diagnostics log copied to clipboard', 'info');
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(notify).catch(() => this.fallbackCopy(text, notify));
+            } else {
+                this.fallbackCopy(text, notify);
+            }
+        } catch (_) {
+            this.fallbackCopy(text, notify);
+        }
     }
 
     readCEPLog() {
@@ -959,12 +1160,24 @@ function testJSX() {
         } catch (e2) { this.diagLog('Node fs read error: ' + e2.message); }
     }
 
+    getMogrtAbsolutePath() {
+        try {
+            const rawExtPath = this.cs.getSystemPath(this.cs.SystemPath.EXTENSION) || '';
+            const extPath = String(rawExtPath).replace(/^file:\/\//, '');
+            // Default location where build script copies BLANK_SLATE.mogrt
+            return (extPath.endsWith('/') ? extPath : extPath + '/') + 'mogrt/BLANK_SLATE.mogrt';
+        } catch (_) { return ''; }
+    }
+
     async runDiagnosticsSelfTest() {
+        console.log('Running diagnostics self-test...');
+        this.showMessage('Running diagnostics...', 'info');
+        
         this.clearDiag();
         this.diagLog('Starting self-test...');
         this.diagLog('CEP present: ' + (!!window.__adobe_cep__));
         this.diagLog('CSInterface typeof: ' + typeof CSInterface);
-        try { this.diagLog('API version: ' + (window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion ? window.__adobe_cep__.getAPIVersion() : 'n/a')); } catch (e) { this.diagLog('API version error: ' + e.message); }
+        try { this.diagLog('API version: ' + (this.cs.getAPIVersion ? this.cs.getAPIVersion() : 'n/a')); } catch (e) { this.diagLog('API version error: ' + e.message); }
 
         this.reportPaths();
 
@@ -1251,53 +1464,105 @@ function testJSX() {
         console.log('parsedData items count:', this.parsedData.items ? this.parsedData.items.length : 'no items');
         
         this.showMessage('Building slates in timeline...', 'info');
-        document.getElementById('buildBtn').disabled = true;
-        
-        const opts = {
-            slateSec: 5, // Fixed for now
-            blackSec: 5, // Fixed for now
-            logoX: parseInt(document.getElementById('positionX').value),
-            logoY: parseInt(document.getElementById('positionY').value),
-            logoScale: parseInt(document.getElementById('scale').value),
-            titleColor: document.getElementById('titleColor').value,
-            musicColor: document.getElementById('musicColor').value,
-            dateColor: document.getElementById('dateColor').value
+        const buildBtnEl = document.getElementById('buildBtn');
+        const setBuildButtonEnabled = (isEnabled) => {
+            if (buildBtnEl) {
+                buildBtnEl.disabled = !isEnabled;
+            }
         };
+        setBuildButtonEnabled(false);
+
+        let buildBtnSafetyTimer = null;
+        if (buildBtnEl) {
+            buildBtnSafetyTimer = setTimeout(() => {
+                console.warn('Build button safety timer fired; re-enabling to avoid stuck UI state.');
+                setBuildButtonEnabled(true);
+            }, 15000);
+        }
         
-        // Prefer full JSX builder if available; otherwise fallback to marker-only build
+        const templateSettings = this.collectTemplateSettings();
+        const layout = templateSettings.layout || {};
+        const timing = templateSettings.timing || {};
+
+        const toNumber = (value, fallback) => {
+            const num = Number(value);
+            return Number.isFinite(num) ? num : fallback;
+        };
+
+        const slateDurationSeconds = Math.max(1, toNumber(timing.slateDurationSeconds, 5));
+        const blackDurationSeconds = Math.max(0, toNumber(timing.blackDurationSeconds, 5));
+        const intervalMinutes = Math.max(1, Math.round(toNumber(timing.intervalMinutes, 1)));
+        const firstSlateTimecode = (timing.firstSlateTimecode || '00;59;50;00').trim() || '00;59;50;00';
+
+        const customLogo = (templateSettings.logo && templateSettings.logo.storedPath && this.pathExists(templateSettings.logo.storedPath))
+            ? templateSettings.logo
+            : null;
+
+        // Prefer full JSX builder; do not fallback automatically to avoid confusion
         this.cs.evalScript('typeof buildSlatesInTimeline', (typeResult) => {
+            console.log('buildSlatesInTimeline type check result:', typeResult);
             if (typeResult === 'function') {
+                console.log('Using full JSX buildSlatesInTimeline function');
                 const payload = {
                     parsedData: this.parsedData,
-                    slateDuration: opts.slateSec,
-                    blackDuration: opts.blackSec
+                    slateDuration: slateDurationSeconds,
+                    blackDuration: blackDurationSeconds,
+                    mogrtPath: this.getMogrtAbsolutePath(),
+                    logo: {
+                        path: customLogo && customLogo.isCustom ? customLogo.storedPath : null,
+                        displayName: customLogo ? customLogo.displayName : null,
+                        position: {
+                            x: layout.logoX,
+                            y: layout.logoY,
+                        },
+                        scale: layout.logoScale,
+                    },
+                    timeline: {
+                        startTimecode: firstSlateTimecode,
+                        intervalMinutes,
+                        slateDurationSeconds,
+                        blackDurationSeconds,
+                        videoTrackOffset: 0,
+                        audioTrackOffset: 0,
+                    },
+                    colors: templateSettings.colors,
+                    typography: templateSettings.typography
                 };
                 const json = JSON.stringify(payload).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
                 const script = `buildSlatesInTimeline("${json}")`;
                 this.cs.evalScript(script, (res) => {
+                    console.log('buildSlatesInTimeline raw result:', res);
                     try {
                         const response = JSON.parse(res);
+                        console.log('buildSlatesInTimeline parsed response:', response);
+                        if (response && response.log) {
+                            this.showDiagnosticsLog(response.log, { context: 'Build' });
+                        }
                         if (response && response.success) {
                             this.showMessage(`✅ Successfully created ${response.count} slates in timeline!`, 'success');
                         } else {
+                            console.error('Build failed with response:', response);
                             this.showMessage(`❌ Build failed: ${response && response.error ? response.error : res}`, 'error');
                         }
                     } catch (e) {
+                        console.error('JSON parse error for buildSlatesInTimeline result:', e, 'Raw result:', res);
                         this.showMessage(`❌ Build failed: ${res}`, 'error');
+                        this.showDiagnosticsLog(res, { context: 'Build' });
                     }
-                    document.getElementById('buildBtn').disabled = false;
+                    if (buildBtnSafetyTimer) {
+                        clearTimeout(buildBtnSafetyTimer);
+                        buildBtnSafetyTimer = null;
+                    }
+                    setBuildButtonEnabled(true);
                 });
             } else {
-                this.buildSlatesDirectly()
-                    .then((result) => {
-                        this.showMessage(`✅ Created ${result.slatesBuilt} slate markers (fallback)`, 'success');
-                        document.getElementById('buildBtn').disabled = false;
-                    })
-                    .catch((error) => {
-                        console.error('Build error:', error);
-                        this.showMessage(`❌ Build failed: ${error.message}`, 'error');
-                        document.getElementById('buildBtn').disabled = false;
-                    });
+                console.log('buildSlatesInTimeline not available; not using fallback.');
+                this.showMessage('❌ JSX builder not loaded. Click Diagnostics → Inject JSX Fallback, then try again.', 'error');
+                if (buildBtnSafetyTimer) {
+                    clearTimeout(buildBtnSafetyTimer);
+                    buildBtnSafetyTimer = null;
+                }
+                setBuildButtonEnabled(true);
             }
         });
     }
@@ -1313,13 +1578,13 @@ function testJSX() {
             const ensureHelperScript = `
                 (function(){
                     try {
-                        if (typeof sb_fallbackBuildMarkers !== 'function') {
-                            sb_fallbackBuildMarkers = function(itemCount) {
+                        if (typeof $.global.sb_fallbackBuildMarkers !== 'function') {
+                            $.global.sb_fallbackBuildMarkers = function(itemCount) {
                                 try {
                                     if (!app.project || !app.project.activeSequence) {
                                         return JSON.stringify({success:false,error:'No active sequence'});
                                     }
-                                    app.beginUndoGroup('Build Slate Markers');
+                                    // Note: app.beginUndoGroup is not supported in Premiere Pro ExtendScript
                                     var sequence = app.project.activeSequence;
                                     var builtCount = 0;
                                     var ticksPerSecond = 254016000000;
@@ -1338,10 +1603,10 @@ function testJSX() {
                                             builtCount++;
                                         } catch (e1) {}
                                     }
-                                    try { app.endUndoGroup(); } catch(e2) {}
+                                    // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
                                     return JSON.stringify({success:true,slatesBuilt:builtCount});
                                 } catch (e3) {
-                                    try { app.endUndoGroup(); } catch(e4) {}
+                                    // Note: app.endUndoGroup is not supported in Premiere Pro ExtendScript
                                     return JSON.stringify({success:false,error:e3.toString()});
                                 }
                             };
@@ -1358,7 +1623,7 @@ function testJSX() {
                 }
 
                 const itemCount = this.parsedData.items.length;
-                this.cs.evalScript(`sb_fallbackBuildMarkers(${itemCount})`, (result) => {
+                this.cs.evalScript(`$.global.sb_fallbackBuildMarkers(${itemCount})`, (result) => {
                     console.log('Build script result:', result);
                     
                     try {
@@ -1377,113 +1642,494 @@ function testJSX() {
     }
     
     loadLogo() {
+        const acceptExtensions = ['png', 'jpg', 'jpeg', 'svg', 'ai', 'psd'];
+        const acceptExtensionsUpper = acceptExtensions.map(ext => ext.toUpperCase());
+
+        if (window.cep && window.cep.fs && window.cep.fs.showOpenDialog) {
+            const filters = [{
+                description: 'Image Files',
+                extensions: acceptExtensions.concat(acceptExtensionsUpper).join(',')
+            }];
+            const result = window.cep.fs.showOpenDialog(false, false, 'Select Slate Logo', '', filters);
+            if (result.err === 0 && result.data && result.data.length) {
+                this.handleLogoSelection(result.data[0]);
+            } else if (result.err !== 0) {
+                this.showMessage(`Logo selection failed (error ${result.err})`, 'error');
+            }
+            return;
+        }
+
+        // Fallback: hidden file input (path information may be unavailable in some environments)
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.png,.jpg,.jpeg,.svg,.ai,.psd';
+        input.accept = acceptExtensions.map(ext => `.${ext}`).join(',');
         input.style.display = 'none';
         document.body.appendChild(input);
-        
+
         input.onchange = (event) => {
-            const file = event.target.files[0];
-            if (file) {
-                this.showMessage(`Logo selected: ${file.name}`, 'info');
-                
-                // Store logo info locally for now - actual import would need more complex logic
-                this.logoFile = {
-                    name: file.name,
-                    path: file.path || file.name,
-                    size: file.size
-                };
-                
-                // Update preview
-                const preview = document.querySelector('.logo-preview');
-                if (preview) {
-                    preview.textContent = file.name.length > 12 ? 
-                        file.name.substring(0, 12) + '...' : file.name;
-                }
-                
-                this.showMessage(`✅ Logo ready: ${file.name}`, 'success');
+            const file = event.target.files && event.target.files[0];
+            if (!file) {
+                document.body.removeChild(input);
+                return;
             }
+
+            const inferredPath = file.path || file.name;
+            if (!inferredPath) {
+                this.showMessage('Selected logo path could not be determined by the browser sandbox. Please use the CEP dialog.', 'error');
+                document.body.removeChild(input);
+                return;
+            }
+
+            this.handleLogoSelection(inferredPath);
             document.body.removeChild(input);
         };
-        
+
         input.click();
     }
+
+    showDiagnosticsLog(log, options = {}) {
+        if (!log) {
+            return;
+        }
+        const normalisedLog = Array.isArray(log) ? log.join('\n') : String(log);
+        this.latestDiagnosticsLog = normalisedLog;
+        const section = document.getElementById('diagnosticsSection');
+        if (section && section.style.display === 'none') {
+            section.style.display = 'block';
+        }
+        if (section) {
+            section.classList.add('diagnostics-highlight');
+            setTimeout(() => section.classList.remove('diagnostics-highlight'), 2000);
+        }
+        const prefix = options && options.context ? `[${options.context}] ` : '';
+        const lines = Array.isArray(log) ? log : String(log).split(/\r?\n/);
+        lines.forEach((line) => {
+            const trimmed = (line || '').trim();
+            if (trimmed.length > 0) {
+                this.diagLog(prefix + trimmed);
+            }
+        });
+        this.scrollToDiagnostics();
+        if (options && options.context === 'Build' && options.autoScroll !== false) {
+            this.showMessage('Build log captured below in Diagnostics. Use "View Log" to open a dedicated window.', 'info');
+        }
+    }
+
+    openDiagnosticsWindow() {
+        if (!this.latestDiagnosticsLog) {
+            return;
+        }
+        try {
+            const win = window.open('', 'slatebuilderDiagnostics');
+            if (win && win.document) {
+                win.document.write('<!DOCTYPE html><html><head><title>Slate Builder Log</title>' +
+                    '<meta charset="utf-8"><style>body{background:#111;color:#eee;font-family:monospace;padding:16px;white-space:pre-wrap;}button{margin-bottom:12px;padding:6px 12px;background:#0078d4;color:#fff;border:none;border-radius:4px;cursor:pointer;}textarea{width:100%;height:75vh;background:#000;border:1px solid #444;color:#0f0;padding:12px;font-family:monospace;font-size:12px;}</style></head><body>' +
+                    '<button onclick="navigator.clipboard.writeText(document.getElementById(\'log\').value)">Copy to Clipboard</button>' +
+                    '<textarea id="log"></textarea>' +
+                    '</body></html>');
+                win.document.close();
+                const textarea = win.document.getElementById('log');
+                if (textarea) {
+                    textarea.value = this.latestDiagnosticsLog;
+                    textarea.scrollTop = textarea.scrollHeight;
+                }
+                return;
+            }
+        } catch (error) {
+            console.warn('Failed to open diagnostics window:', error);
+        }
+
+        // Fallback: copy directly
+        this.copyDiagnosticsToClipboard(this.latestDiagnosticsLog);
+        this.showMessage('Log copied to clipboard. You can paste it into Notes.', 'info');
+    }
+
+    handleLogoSelection(absolutePath) {
+        if (!absolutePath) {
+            this.showMessage('No logo selected', 'error');
+            return;
+        }
+
+        const fs = this.getNodeModule('fs');
+        const path = this.getNodeModule('path');
+        if (!fs || !path) {
+            this.showMessage('Node filesystem access is unavailable; cannot store logo.', 'error');
+            return;
+        }
+
+        const sourcePath = this.normalizeExtensionPath(absolutePath);
+        if (!fs.existsSync(sourcePath)) {
+            this.showMessage('Selected logo file no longer exists on disk.', 'error');
+            return;
+        }
+
+        const extensionRoot = this.getExtensionRoot();
+        if (!extensionRoot) {
+            this.showMessage('Could not resolve extension folder to store logo.', 'error');
+            return;
+        }
+
+        const assetsDir = this.joinPath(extensionRoot, 'assets');
+        if (!this.ensureDirectory(assetsDir)) {
+            this.showMessage('Failed to prepare logo assets directory.', 'error');
+            return;
+        }
+
+        const ext = path.extname(sourcePath) || '';
+        const safeExt = ext || '.png';
+        const destPath = this.joinPath(assetsDir, `user-logo${safeExt}`);
+
+        try {
+            fs.copyFileSync(sourcePath, destPath);
+        } catch (copyError) {
+            console.error('Logo copy failed:', copyError);
+            this.showMessage('Failed to copy logo into extension assets folder.', 'error');
+            return;
+        }
+
+        this.logoFile = {
+            storedPath: destPath,
+            originalPath: sourcePath,
+            displayName: path.basename(sourcePath),
+            timestamp: Date.now(),
+            isCustom: true,
+        };
+
+        this.persistLogoMetadata();
+        this.refreshLogoPreview(this.logoFile);
+        this.updatePreview();
+        this.showMessage(`✅ Logo ready: ${this.logoFile.displayName}`, 'success');
+    }
+
+    persistLogoMetadata() {
+        try {
+            if (this.logoFile) {
+                localStorage.setItem('slateBuilderLogo', JSON.stringify(this.logoFile));
+            } else {
+                localStorage.removeItem('slateBuilderLogo');
+            }
+        } catch (error) {
+            console.warn('Failed to persist logo metadata:', error);
+        }
+    }
+
+    isDisplayableImage(pathname) {
+        if (!pathname) return false;
+        const lower = pathname.toLowerCase();
+        return lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.svg');
+    }
+
+    pathToFileUri(pathname) {
+        if (!pathname) return '';
+        const urlModule = this.getNodeModule('url');
+        if (urlModule && urlModule.pathToFileURL) {
+            try {
+                return urlModule.pathToFileURL(pathname).href;
+            } catch (error) {
+                console.warn('pathToFileURL failed, falling back to manual encoding:', error);
+            }
+        }
+        let normalized = this.normalizeExtensionPath(pathname).replace(/\\/g, '/');
+        if (/^[a-zA-Z]:/.test(normalized)) {
+            normalized = '/' + normalized;
+        }
+        return 'file://' + encodeURI(normalized);
+    }
+
+    truncateName(name) {
+        if (!name) return 'LOGO';
+        return name.length > 18 ? `${name.substring(0, 15)}…` : name;
+    }
+
+    refreshLogoPreview(info) {
+        const previewBadge = document.querySelector('.logo-preview');
+        if (previewBadge) {
+            previewBadge.textContent = info ? this.truncateName(info.displayName) : 'LOGO';
+        }
+
+        const previewLogo = document.getElementById('previewLogo');
+        if (!previewLogo) return;
+
+        if (!this.defaultLogoDataURI) {
+            this.defaultLogoDataURI = previewLogo.src;
+        }
+
+        if (info && info.storedPath && this.isDisplayableImage(info.storedPath) && this.pathExists(info.storedPath)) {
+            previewLogo.src = this.pathToFileUri(info.storedPath);
+        } else {
+            previewLogo.src = this.defaultLogoDataURI;
+        }
+    }
+
+    extractEmbeddedLogo() {
+        if (this.embeddedLogoInfo) {
+            return this.embeddedLogoInfo;
+        }
+
+        const fs = this.getNodeModule('fs');
+        const path = this.getNodeModule('path');
+        const os = this.getNodeModule('os');
+        const childProcess = this.getNodeModule('child_process');
+
+        const mogrtPath = this.getMogrtAbsolutePath();
+        if (!fs || !path || !os || !childProcess || !mogrtPath || !fs.existsSync(mogrtPath)) {
+            return null;
+        }
+
+        try {
+            const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'slatebuilder-'));
+            const projectTarget = path.join(tempDir, 'project.aegraphic');
+            childProcess.execFileSync('unzip', ['-o', mogrtPath, 'project.aegraphic', '-d', tempDir]);
+
+            const listOutput = childProcess.execFileSync('unzip', ['-Z1', projectTarget], { encoding: 'utf8' });
+            const entries = (listOutput || '').split(/\r?\n/);
+            let footageEntry = null;
+            for (let i = 0; i < entries.length; i++) {
+                const entry = entries[i];
+                if (entry && entry.indexOf('(Footage)/') === 0) {
+                    footageEntry = entry;
+                    break;
+                }
+            }
+
+            if (!footageEntry) {
+                return null;
+            }
+
+            childProcess.execFileSync('unzip', ['-o', projectTarget, footageEntry, '-d', tempDir]);
+            const assetPath = path.join(tempDir, footageEntry);
+
+            if (fs.existsSync(assetPath)) {
+                this.embeddedLogoInfo = {
+                    storedPath: assetPath,
+                    originalPath: assetPath,
+                    displayName: path.basename(assetPath),
+                    isEmbedded: true,
+                };
+                return this.embeddedLogoInfo;
+            }
+        } catch (error) {
+            console.warn('Failed to extract embedded logo from mogrt:', error);
+        }
+
+        return null;
+    }
     
+    collectTemplateSettings() {
+        const readNumber = (id, fallback, options = {}) => {
+            const el = document.getElementById(id);
+            if (!el) return fallback;
+            const parsed = parseFloat(el.value);
+            if (!Number.isFinite(parsed)) {
+                return fallback;
+            }
+            if (typeof options.min === 'number' && parsed < options.min) {
+                return options.min;
+            }
+            if (typeof options.max === 'number' && parsed > options.max) {
+                return options.max;
+            }
+            return parsed;
+        };
+
+        const readColor = (id, fallback) => {
+            const el = document.getElementById(id);
+            return el ? el.value : fallback;
+        };
+
+        const readString = (id, fallback) => {
+            const el = document.getElementById(id);
+            if (!el) return fallback;
+            const value = (el.value || '').trim();
+            return value || fallback;
+        };
+
+        const typography = {
+            title: { size: readNumber('titleSize', 120), posY: readNumber('titlePosY', 55) },
+            evs: { size: readNumber('evsSize', 80), posY: readNumber('evsPosY', 65) },
+            music: { size: readNumber('musicSize', 36), posY: readNumber('musicPosY', 75) },
+            date: { size: readNumber('dateSize', 28), posY: readNumber('datePosY', 40) },
+        };
+
+        const timing = {
+            firstSlateTimecode: readString('firstSlateTime', '00;59;50;00'),
+            intervalMinutes: readNumber('slateInterval', 1, { min: 1, max: 120 }),
+            slateDurationSeconds: readNumber('slateDurationSeconds', 5, { min: 1, max: 360 }),
+            blackDurationSeconds: readNumber('blackDurationSeconds', 5, { min: 0, max: 360 })
+        };
+
+        return {
+            version: 3,
+            savedAt: Date.now(),
+            layout: {
+                logoX: readNumber('positionX', 960),
+                logoY: readNumber('positionY', 540),
+                logoScale: readNumber('scale', 100),
+            },
+            colors: {
+                titleColor: readColor('titleColor', '#ffdd00'),
+                musicColor: readColor('musicColor', '#ffdd00'),
+                dateColor: readColor('dateColor', '#ffffff'),
+            },
+            typography,
+            timing,
+            logo: this.logoFile || null,
+        };
+    }
+
     saveTemplate() {
         this.showMessage('Saving current template settings...', 'info');
-        
-        const settings = {
-            logoX: parseInt(document.getElementById('positionX').value),
-            logoY: parseInt(document.getElementById('positionY').value),
-            logoScale: parseInt(document.getElementById('scale').value),
-            titleColor: document.getElementById('titleColor').value,
-            musicColor: document.getElementById('musicColor').value,
-            dateColor: document.getElementById('dateColor').value
-        };
-        
-        // Store settings locally for now
+
         try {
+            const settings = this.collectTemplateSettings();
             localStorage.setItem('slateBuilderSettings', JSON.stringify(settings));
+            this.persistLogoMetadata();
             this.showMessage('✅ Template settings saved locally', 'success');
-        } catch (e) {
+        } catch (error) {
+            console.error('Failed to persist template settings:', error);
             this.showMessage('Could not save settings locally', 'error');
         }
     }
     
     loadExistingLogo() {
-        // Logo loading from MOGRT template - placeholder for future enhancement
-        console.log('Logo loading feature - using default settings');
-        // Removed prominent message to avoid confusion
-    }
-    
-    loadMOGRTDefaults() {
-        // Load saved settings from localStorage
         try {
-            const saved = localStorage.getItem('slateBuilderSettings');
+            const saved = localStorage.getItem('slateBuilderLogo');
             if (saved) {
-                const settings = JSON.parse(saved);
-                document.getElementById('positionX').value = settings.logoX || 960;
-                document.getElementById('positionY').value = settings.logoY || 540;
-                document.getElementById('scale').value = settings.logoScale || 100;
-                document.getElementById('titleColor').value = settings.titleColor || '#ffffff';
-                document.getElementById('musicColor').value = settings.musicColor || '#ffffff';
-                document.getElementById('dateColor').value = settings.dateColor || '#ffffff';
-                this.showMessage('Loaded saved settings', 'info');
+                const parsed = JSON.parse(saved);
+                if (parsed && parsed.storedPath && this.pathExists(parsed.storedPath)) {
+                    this.logoFile = parsed;
+                    this.refreshLogoPreview(this.logoFile);
+                    return;
+                }
             }
-        } catch (e) {
-            console.log('Could not load saved settings:', e);
+        } catch (error) {
+            console.warn('Failed to load saved logo metadata:', error);
+        }
+
+        const embedded = this.extractEmbeddedLogo();
+        if (embedded) {
+            this.logoFile = embedded;
+            this.refreshLogoPreview(embedded);
+            this.showMessage(`Loaded embedded logo "${embedded.displayName}" from mogrt`, 'info');
+        } else {
+            this.refreshLogoPreview(null);
         }
     }
     
-    loadSavedSettings() {
-        // Load from localStorage instead of JSX
+    loadSavedSettings(options = {}) {
+        const silent = options && options.silent;
         try {
             const saved = localStorage.getItem('slateBuilderSettings');
-            if (saved) {
-                const settings = JSON.parse(saved);
-                
-                // Apply settings to UI
-                document.getElementById('positionX').value = settings.logoX || 960;
-                const posXValue = document.getElementById('posXValue');
-                if (posXValue) posXValue.textContent = settings.logoX || 960;
-                
-                document.getElementById('positionY').value = settings.logoY || 540;
-                const posYValue = document.getElementById('posYValue');
-                if (posYValue) posYValue.textContent = settings.logoY || 540;
-                
-                document.getElementById('scale').value = settings.logoScale || 100;
-                const scaleValue = document.getElementById('scaleValue');
-                if (scaleValue) scaleValue.textContent = (settings.logoScale || 100) + '%';
-                
-                document.getElementById('titleColor').value = settings.titleColor || '#ffdd00';
-                document.getElementById('musicColor').value = settings.musicColor || '#ffdd00';
-                document.getElementById('dateColor').value = settings.dateColor || '#ffffff';
-                
+            if (!saved) {
+                return;
+            }
+
+            const settings = JSON.parse(saved);
+            if (!settings) {
+                return;
+            }
+
+            const version = settings.version || 1;
+            const layout = version >= 2 ? (settings.layout || {}) : settings;
+            const colors = version >= 2 ? (settings.colors || {}) : settings;
+            const typography = version >= 2 ? (settings.typography || {}) : {};
+            const timing = version >= 3 ? (settings.timing || {}) : {};
+
+            const posX = typeof layout.logoX === 'number' ? layout.logoX : parseInt(layout.logoX || '960', 10) || 960;
+            const posY = typeof layout.logoY === 'number' ? layout.logoY : parseInt(layout.logoY || '540', 10) || 540;
+            const scale = typeof layout.logoScale === 'number' ? layout.logoScale : parseInt(layout.logoScale || '100', 10) || 100;
+
+            const posXSlider = document.getElementById('positionX');
+            if (posXSlider) posXSlider.value = posX;
+            const posXValue = document.getElementById('posXValue');
+            if (posXValue) posXValue.textContent = posX;
+
+            const posYSlider = document.getElementById('positionY');
+            if (posYSlider) posYSlider.value = posY;
+            const posYValue = document.getElementById('posYValue');
+            if (posYValue) posYValue.textContent = posY;
+
+            const scaleSlider = document.getElementById('scale');
+            if (scaleSlider) scaleSlider.value = scale;
+            const scaleValue = document.getElementById('scaleValue');
+            if (scaleValue) scaleValue.textContent = `${scale}%`;
+
+            const titleColor = colors.titleColor || '#ffdd00';
+            const musicColor = colors.musicColor || '#ffdd00';
+            const dateColor = colors.dateColor || '#ffffff';
+
+            const titleColorPicker = document.getElementById('titleColor');
+            if (titleColorPicker) titleColorPicker.value = titleColor;
+            const musicColorPicker = document.getElementById('musicColor');
+            if (musicColorPicker) musicColorPicker.value = musicColor;
+            const dateColorPicker = document.getElementById('dateColor');
+            if (dateColorPicker) dateColorPicker.value = dateColor;
+
+            // Typography controls (version 2+ only)
+            const typographyMappings = [
+                { slider: 'titleSize', valueKey: ['title', 'size'], label: 'titleSizeValue', suffix: 'px' },
+                { slider: 'titlePosY', valueKey: ['title', 'posY'], label: 'titlePosYValue', suffix: '%'},
+                { slider: 'evsSize', valueKey: ['evs', 'size'], label: 'evsSizeValue', suffix: 'px' },
+                { slider: 'evsPosY', valueKey: ['evs', 'posY'], label: 'evsPosYValue', suffix: '%'},
+                { slider: 'musicSize', valueKey: ['music', 'size'], label: 'musicSizeValue', suffix: 'px' },
+                { slider: 'musicPosY', valueKey: ['music', 'posY'], label: 'musicPosYValue', suffix: '%'},
+                { slider: 'dateSize', valueKey: ['date', 'size'], label: 'dateSizeValue', suffix: 'px' },
+                { slider: 'datePosY', valueKey: ['date', 'posY'], label: 'datePosYValue', suffix: '%'}
+            ];
+
+            typographyMappings.forEach((mapping) => {
+                const sliderEl = document.getElementById(mapping.slider);
+                if (!sliderEl) return;
+                const source = typography[mapping.valueKey[0]] || {};
+                const rawValue = source[mapping.valueKey[1]];
+                if (typeof rawValue === 'number' || (typeof rawValue === 'string' && rawValue !== '')) {
+                    sliderEl.value = rawValue;
+                    const labelEl = document.getElementById(mapping.label);
+                    if (labelEl) {
+                        labelEl.textContent = `${rawValue}${mapping.suffix}`;
+                    }
+                }
+            });
+
+            const firstSlateInput = document.getElementById('firstSlateTime');
+            if (firstSlateInput) {
+                firstSlateInput.value = timing.firstSlateTimecode || '00;59;50;00';
+            }
+
+            const intervalInput = document.getElementById('slateInterval');
+            if (intervalInput) {
+                const interval = Number(timing.intervalMinutes);
+                intervalInput.value = Number.isFinite(interval) && interval >= 1 ? Math.round(interval) : 1;
+            }
+
+            const slateDurationInput = document.getElementById('slateDurationSeconds');
+            if (slateDurationInput) {
+                const slateSeconds = Number(timing.slateDurationSeconds);
+                slateDurationInput.value = Number.isFinite(slateSeconds) && slateSeconds >= 1 ? slateSeconds : 5;
+            }
+
+            const blackDurationInput = document.getElementById('blackDurationSeconds');
+            if (blackDurationInput) {
+                const blackSeconds = Number(timing.blackDurationSeconds);
+                blackDurationInput.value = Number.isFinite(blackSeconds) && blackSeconds >= 0 ? blackSeconds : 5;
+            }
+
+            if (version >= 2 && settings.logo && settings.logo.storedPath && this.pathExists(settings.logo.storedPath)) {
+                this.logoFile = settings.logo;
+                this.refreshLogoPreview(this.logoFile);
+                this.persistLogoMetadata();
+            }
+
+            if (!silent) {
                 this.showMessage('Settings loaded', 'info');
             }
-        } catch (e) {
-            // Silent fail - use defaults
+
+            this.updatePreview();
+        } catch (error) {
+            if (!silent) {
+                this.showMessage('Failed to load saved settings', 'error');
+            }
+            console.warn('loadSavedSettings error:', error);
         }
     }
     
@@ -1714,14 +2360,13 @@ function testJSX() {
         console.log('this.cs exists:', !!this.cs);
         console.log('this.cs.evalScript type:', typeof (this.cs && this.cs.evalScript));
         
-        // Test direct CEP API access
-        if (window.__adobe_cep__.getAPIVersion) {
-            const apiVersion = window.__adobe_cep__.getAPIVersion();
-            console.log('Direct CEP API Version:', apiVersion);
-            this.showMessage('Direct CEP API: ' + apiVersion, 'info');
-        } else {
-            console.log('window.__adobe_cep__.getAPIVersion not available');
-            this.showMessage('Direct CEP API: getAPIVersion not available', 'error');
+        // Test direct CEP API access (robust query)
+        try {
+            const apiVersion = (this.cs.getAPIVersion && this.cs.getAPIVersion()) || (window.__adobe_cep__ && window.__adobe_cep__.getAPIVersion && window.__adobe_cep__.getAPIVersion()) || 'n/a';
+            console.log('CEP API Version:', apiVersion);
+            this.showMessage('CEP API Version: ' + apiVersion, 'info');
+        } catch (_) {
+            console.log('CEP getAPIVersion not available');
         }
         
         // First check if CSInterface is available

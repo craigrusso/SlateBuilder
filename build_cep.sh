@@ -12,6 +12,7 @@ mkdir -p dist/com.slatebuilder.panel/jsx
 mkdir -p dist/com.slatebuilder.panel/js
 mkdir -p dist/com.slatebuilder.panel/lib
 mkdir -p dist/com.slatebuilder.panel/CSXS
+mkdir -p dist/com.slatebuilder.panel/mogrt
 
 # Copy main files
 echo "📋 Copying main files..."
@@ -35,6 +36,15 @@ fi
 # Copy manifest
 echo "📋 Copying manifest..."
 cp com.slatebuilder.panel/CSXS/manifest.xml dist/com.slatebuilder.panel/CSXS/
+
+# Copy MOGRT templates
+echo "📋 Copying MOGRT templates..."
+if [ -f "AE_SLATES/BLANK_SLATE.mogrt" ]; then
+    cp AE_SLATES/BLANK_SLATE.mogrt dist/com.slatebuilder.panel/mogrt/
+    echo "✅ MOGRT template included"
+else
+    echo "⚠️ MOGRT template not found at AE_SLATES/BLANK_SLATE.mogrt"
+fi
 
 # Copy test data files if they exist
 if [ -f dist/com.slatebuilder.panel/test_data.csv ]; then

@@ -1,4 +1,4 @@
-import { SlateSpec, Fps, SlateOptions } from '../types/models';
+import { SlateSpec, Fps, SlateOptions, SlateTitle } from '../types/models';
 import { toFrames, addSeconds, getFramesPerSecond, fromFrames } from './timecode';
 
 export interface LayoutOptions {
@@ -9,7 +9,7 @@ export interface LayoutOptions {
   firstSlateTime?: string;
 }
 
-export function planSlates(titles: string[], options: LayoutOptions): SlateSpec[] {
+export function planSlates(titles: SlateTitle[], options: LayoutOptions): SlateSpec[] {
   const { fps, dropFrame, slateDuration, blackDuration, firstSlateTime = '00:59:50:00' } = options;
   
   if (titles.length === 0) {
@@ -22,7 +22,7 @@ export function planSlates(titles: string[], options: LayoutOptions): SlateSpec[
   
   const firstSlateStart = toFrames(firstSlateTime, fps, dropFrame);
   
-  return titles.map((title, index) => {
+  return titles.map((item, index) => {
     let slateStartFrames: number;
     let nextMinuteMarkerFrames: number;
 
@@ -41,7 +41,7 @@ export function planSlates(titles: string[], options: LayoutOptions): SlateSpec[
 
     return {
       index: index + 1,
-      title,
+      title: item.title,
       inFrames: slateStartFrames,
       outFrames: slateEndFrames,
       blackInFrames: blackStartFrames,
