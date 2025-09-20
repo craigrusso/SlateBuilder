@@ -213,58 +213,6 @@
             cursor: pointer;
         }
         
-        .color-picker-group {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 12px;
-        }
-        
-        .color-picker {
-            width: 24px;
-            height: 24px;
-            border: 1px solid #404040;
-            border-radius: 4px;
-            cursor: pointer;
-            -webkit-appearance: none;
-            background: none;
-            padding: 0;
-        }
-        
-        .color-picker::-webkit-color-swatch-wrapper {
-            padding: 0;
-        }
-        
-        .color-picker::-webkit-color-swatch {
-            border: none;
-            border-radius: 3px;
-        }
-        
-        .color-label {
-            font-size: 11px;
-            color: #b8b8b8;
-            min-width: 80px;
-        }
-        
-        .logo-controls {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            margin-bottom: 16px;
-        }
-        
-        .logo-preview {
-            width: 60px;
-            height: 30px;
-            background: #404040;
-            border-radius: 4px;
-            border: 1px solid #555;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 9px;
-            color: #888;
-        }
         
         .small-btn {
             padding: 8px 12px;
@@ -337,20 +285,24 @@
         
         .preview-date {
             position: absolute;
+            top: 20%;
+            left: 50%;
+            transform: translateX(-50%);
             font-size: 11px;
             font-weight: 600;
             color: #ffffff;
             text-align: center;
-            transform: translateX(-50%);
         }
         
         .preview-title {
             position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translateX(-50%);
             font-size: 24px;
             font-weight: 700;
             color: #ffdd00;
             text-align: center;
-            transform: translateX(-50%);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -359,11 +311,13 @@
         
         .preview-evs {
             position: absolute;
+            top: 55%;
+            left: 50%;
+            transform: translateX(-50%);
             font-size: 18px;
             font-weight: 600;
             color: #ffdd00;
             text-align: center;
-            transform: translateX(-50%);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -372,20 +326,24 @@
         
         .preview-music {
             position: absolute;
+            top: 70%;
+            left: 50%;
+            transform: translateX(-50%);
             font-size: 12px;
             font-weight: 500;
             color: #ffdd00;
             text-align: center;
-            transform: translateX(-50%);
         }
         
         .preview-trt {
             position: absolute;
+            top: 85%;
+            left: 50%;
+            transform: translateX(-50%);
             font-size: 12px;
             font-weight: 500;
             color: #ffffff;
             text-align: center;
-            transform: translateX(-50%);
         }
         
         .preview-info {
@@ -403,40 +361,6 @@
             white-space: nowrap;
         }
         
-        .text-control-group {
-            margin-bottom: 20px;
-            padding: 12px;
-            background: rgba(0, 0, 0, 0.3);
-            border-radius: 6px;
-            border: 1px solid #333;
-        }
-        
-        .text-control-title {
-            color: #00a8ff;
-            font-size: 12px;
-            font-weight: 600;
-            margin-bottom: 12px;
-            padding: 0;
-        }
-        
-        .text-controls-row {
-            display: flex;
-            gap: 16px;
-        }
-        
-        .slider-group-small {
-            flex: 1;
-            margin-bottom: 0;
-        }
-        
-        .slider-group-small .slider-label {
-            font-size: 10px;
-            margin-bottom: 6px;
-        }
-        
-        .slider-group-small .slider {
-            height: 4px;
-        }
     </style>
 </head>
 <body>
@@ -517,150 +441,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                 </div>
             </div>
 
-            <!-- Logo Controls -->
-            <div class="section">
-                <div class="section-header">Logo Controls</div>
-                <div class="section-content">
-                    <div class="logo-controls">
-                        <div class="logo-preview">LOGO</div>
-                        <button class="small-btn" id="loadLogoBtn">Load Logo</button>
-                        <button class="small-btn" id="saveTemplateBtn">Save Template</button>
-                    </div>
-                    
-                    <div class="slider-group">
-                        <div class="slider-label">
-                            <span>Position X</span>
-                            <span id="posXValue">960</span>
-                        </div>
-                        <input type="range" class="slider" id="positionX" min="0" max="1920" value="960">
-                    </div>
-                    
-                    <div class="slider-group">
-                        <div class="slider-label">
-                            <span>Position Y</span>
-                            <span id="posYValue">540</span>
-                        </div>
-                        <input type="range" class="slider" id="positionY" min="0" max="1080" value="540">
-                    </div>
-                    
-                    <div class="slider-group">
-                        <div class="slider-label">
-                            <span>Logo Scale</span>
-                            <span id="scaleValue">100%</span>
-                        </div>
-                        <input type="range" class="slider" id="scale" min="10" max="300" value="100">
-                    </div>
-                </div>
-            </div>
 
-            <!-- Text Controls -->
-            <div class="section">
-                <div class="section-header">Text Size & Position</div>
-                <div class="section-content">
-                    <!-- Title Controls -->
-                    <div class="text-control-group">
-                        <h4 class="text-control-title">Title Text</h4>
-                        <div class="text-controls-row">
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Size</span>
-                                    <span id="titleSizeValue">24px</span>
-                                </div>
-                                <input type="range" class="slider" id="titleSize" min="12" max="48" value="24">
-                            </div>
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Position Y</span>
-                                    <span id="titlePosYValue">50%</span>
-                                </div>
-                                <input type="range" class="slider" id="titlePosY" min="0" max="100" value="50">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- EVS Controls -->
-                    <div class="text-control-group">
-                        <h4 class="text-control-title">EVS Text</h4>
-                        <div class="text-controls-row">
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Size</span>
-                                    <span id="evsSizeValue">18px</span>
-                                </div>
-                                <input type="range" class="slider" id="evsSize" min="10" max="36" value="18">
-                            </div>
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Position Y</span>
-                                    <span id="evsPosYValue">60%</span>
-                                </div>
-                                <input type="range" class="slider" id="evsPosY" min="0" max="100" value="60">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Music Controls -->
-                    <div class="text-control-group">
-                        <h4 class="text-control-title">Music Text</h4>
-                        <div class="text-controls-row">
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Size</span>
-                                    <span id="musicSizeValue">12px</span>
-                                </div>
-                                <input type="range" class="slider" id="musicSize" min="8" max="24" value="12">
-                            </div>
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Position Y</span>
-                                    <span id="musicPosYValue">75%</span>
-                                </div>
-                                <input type="range" class="slider" id="musicPosY" min="0" max="100" value="75">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Date Controls -->
-                    <div class="text-control-group">
-                        <h4 class="text-control-title">Date Text</h4>
-                        <div class="text-controls-row">
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Size</span>
-                                    <span id="dateSizeValue">11px</span>
-                                </div>
-                                <input type="range" class="slider" id="dateSize" min="8" max="20" value="11">
-                            </div>
-                            <div class="slider-group-small">
-                                <div class="slider-label">
-                                    <span>Position Y</span>
-                                    <span id="datePosYValue">40%</span>
-                                </div>
-                                <input type="range" class="slider" id="datePosY" min="0" max="100" value="40">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Colors -->
-            <div class="section">
-                <div class="section-header">Colors</div>
-                <div class="section-content">
-                    <div class="color-picker-group">
-                        <input type="color" class="color-picker" id="titleColor" value="#ffdd00">
-                        <span class="color-label">Title Color</span>
-                    </div>
-                    <div class="color-picker-group">
-                        <input type="color" class="color-picker" id="musicColor" value="#ffdd00">
-                        <span class="color-label">Music Color</span>
-                    </div>
-                    <div class="color-picker-group">
-                        <input type="color" class="color-picker" id="dateColor" value="#ffffff">
-                        <span class="color-label">Date Color</span>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 

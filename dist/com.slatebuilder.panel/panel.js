@@ -6,7 +6,6 @@ class SlateBuilderCEP {
         this.mogrtDefaults = null;
         this.jsxReady = false;
         this.currentSlateIndex = 0; // Current preview slate index
-        this.logoFile = null; // Cached logo metadata
         this.cachedExtensionPath = null;
         this.nodeCache = {};
         this.defaultLogoDataURI = null;
@@ -664,24 +663,6 @@ function testJSX() {
         const diagTop = document.getElementById('diagToggleTopBtn');
         if (diagTop) diagTop.onclick = () => { this.scrollToDiagnostics(); };
 
-        // Logo controls
-        const loadLogoBtn = document.getElementById('loadLogoBtn');
-        if (loadLogoBtn) {
-            loadLogoBtn.onclick = () => this.loadLogo();
-        }
-        const saveTemplateBtn = document.getElementById('saveTemplateBtn');
-        if (saveTemplateBtn) {
-            saveTemplateBtn.onclick = () => this.saveTemplate();
-        }
-        
-        // Slider controls
-        this.initializeSliders();
-        
-        // Color picker controls
-        this.initializeColorPickers();
-        
-        // Text controls
-        this.initializeTextControls();
 
         // Keep preview responsive
         window.addEventListener('resize', () => this.updatePreview());
@@ -690,147 +671,6 @@ function testJSX() {
         this.initializeDiagnostics();
     }
 
-    
-    
-    initializeSliders() {
-        // Position X slider
-        const posXSlider = document.getElementById('positionX');
-        const posXValue = document.getElementById('posXValue');
-        if (posXSlider) {
-            posXSlider.oninput = () => {
-                if (posXValue) {
-                    posXValue.textContent = posXSlider.value;
-                }
-                this.updatePreview();
-            };
-        } else {
-            console.warn('positionX slider not found; skipping binding');
-        }
-        
-        // Position Y slider  
-        const posYSlider = document.getElementById('positionY');
-        const posYValue = document.getElementById('posYValue');
-        if (posYSlider) {
-            posYSlider.oninput = () => {
-                if (posYValue) {
-                    posYValue.textContent = posYSlider.value;
-                }
-                this.updatePreview();
-            };
-        } else {
-            console.warn('positionY slider not found; skipping binding');
-        }
-        
-        // Scale slider
-        const scaleSlider = document.getElementById('scale');
-        const scaleValue = document.getElementById('scaleValue');
-        if (scaleSlider) {
-            scaleSlider.oninput = () => {
-                if (scaleValue) {
-                    scaleValue.textContent = scaleSlider.value + '%';
-                }
-                this.updatePreview();
-            };
-        } else {
-            console.warn('scale slider not found; skipping binding');
-        }
-    }
-    
-    initializeColorPickers() {
-        ['titleColor', 'musicColor', 'dateColor'].forEach(colorId => {
-            const colorPicker = document.getElementById(colorId);
-            if (colorPicker) {
-                colorPicker.onchange = () => {
-                    this.updatePreview();
-                    this.showMessage(`${colorId} updated to ${colorPicker.value}`, 'info');
-                };
-            } else {
-                console.warn(`Color picker ${colorId} not found; skipping binding`);
-            }
-        });
-    }
-    
-    initializeTextControls() {
-        // Title controls
-        const titleSize = document.getElementById('titleSize');
-        const titleSizeValue = document.getElementById('titleSizeValue');
-        const titlePosY = document.getElementById('titlePosY');
-        const titlePosYValue = document.getElementById('titlePosYValue');
-        
-        if (titleSize) {
-            titleSize.oninput = () => {
-                titleSizeValue.textContent = titleSize.value + 'px';
-                this.updatePreview();
-            };
-        }
-        
-        if (titlePosY) {
-            titlePosY.oninput = () => {
-                titlePosYValue.textContent = titlePosY.value + '%';
-                this.updatePreview();
-            };
-        }
-        
-        // EVS controls
-        const evsSize = document.getElementById('evsSize');
-        const evsSizeValue = document.getElementById('evsSizeValue');
-        const evsPosY = document.getElementById('evsPosY');
-        const evsPosYValue = document.getElementById('evsPosYValue');
-        
-        if (evsSize) {
-            evsSize.oninput = () => {
-                evsSizeValue.textContent = evsSize.value + 'px';
-                this.updatePreview();
-            };
-        }
-        
-        if (evsPosY) {
-            evsPosY.oninput = () => {
-                evsPosYValue.textContent = evsPosY.value + '%';
-                this.updatePreview();
-            };
-        }
-        
-        // Music controls
-        const musicSize = document.getElementById('musicSize');
-        const musicSizeValue = document.getElementById('musicSizeValue');
-        const musicPosY = document.getElementById('musicPosY');
-        const musicPosYValue = document.getElementById('musicPosYValue');
-        
-        if (musicSize) {
-            musicSize.oninput = () => {
-                musicSizeValue.textContent = musicSize.value + 'px';
-                this.updatePreview();
-            };
-        }
-        
-        if (musicPosY) {
-            musicPosY.oninput = () => {
-                musicPosYValue.textContent = musicPosY.value + '%';
-                this.updatePreview();
-            };
-        }
-        
-        // Date controls
-        const dateSize = document.getElementById('dateSize');
-        const dateSizeValue = document.getElementById('dateSizeValue');
-        const datePosY = document.getElementById('datePosY');
-        const datePosYValue = document.getElementById('datePosYValue');
-        
-        if (dateSize) {
-            dateSize.oninput = () => {
-                dateSizeValue.textContent = dateSize.value + 'px';
-                this.updatePreview();
-            };
-        }
-        
-        if (datePosY) {
-            datePosY.oninput = () => {
-                datePosYValue.textContent = datePosY.value + '%';
-                this.updatePreview();
-            };
-        }
-    }
     
     showMessage(message, type = 'info') {
         const messageArea = document.getElementById('messageArea');
@@ -2238,90 +2078,12 @@ function testJSX() {
     }
     
     updatePreview() {
-        // Get current values
-        const posX = parseInt(document.getElementById('positionX').value);
-        const posY = parseInt(document.getElementById('positionY').value);
-        const scale = parseInt(document.getElementById('scale').value);
-        const titleColor = document.getElementById('titleColor').value;
-        const musicColor = document.getElementById('musicColor').value;
-        const dateColor = document.getElementById('dateColor').value;
-        
         // Get preview elements
-        const previewLogo = document.getElementById('previewLogo');
         const previewTitle = document.getElementById('previewTitle');
         const previewDate = document.getElementById('previewDate');
         const previewEvs = document.getElementById('previewEvs');
         const previewMusic = document.getElementById('previewMusic');
         const previewTrt = document.getElementById('previewTrt');
-        const slatePreview = document.getElementById('slatePreview');
-        
-        if (!previewLogo || !slatePreview) return;
-        
-        // Get preview container dimensions (16:9 aspect ratio)
-        const previewRect = slatePreview.getBoundingClientRect();
-        const previewWidth = previewRect.width;
-        const previewHeight = previewWidth * (9/16); // Maintain 16:9
-        
-        // Scale factors from 1920x1080 to preview dimensions
-        const scaleX = previewWidth / 1920;
-        const scaleY = previewHeight / 1080;
-        
-        // Position logo based on sliders
-        const logoX = posX * scaleX;
-        const logoY = posY * scaleY;
-        const logoScale = scale / 100;
-        
-        previewLogo.style.left = `${logoX - 40}px`; // Center the logo
-        previewLogo.style.top = `${logoY - 20}px`;
-        previewLogo.style.transform = `scale(${logoScale * 0.6})`; // Scale down for preview
-        
-        // Get text control values for positioning and sizing
-        const titleSizeEl = document.getElementById('titleSize');
-        const titlePosYEl = document.getElementById('titlePosY');
-        const evsSizeEl = document.getElementById('evsSize');
-        const evsPosYEl = document.getElementById('evsPosY');
-        const musicSizeEl = document.getElementById('musicSize');
-        const musicPosYEl = document.getElementById('musicPosY');
-        const dateSizeEl = document.getElementById('dateSize');
-        const datePosYEl = document.getElementById('datePosY');
-        
-        // Apply text positioning and sizing from controls
-        if (previewTitle && titleSizeEl && titlePosYEl) {
-            previewTitle.style.left = '50%';
-            previewTitle.style.top = titlePosYEl.value + '%';
-            previewTitle.style.fontSize = titleSizeEl.value + 'px';
-        }
-        
-        if (previewEvs && evsSizeEl && evsPosYEl) {
-            previewEvs.style.left = '50%';
-            previewEvs.style.top = evsPosYEl.value + '%';
-            previewEvs.style.fontSize = evsSizeEl.value + 'px';
-        }
-        
-        if (previewMusic && musicSizeEl && musicPosYEl) {
-            previewMusic.style.left = '50%';
-            previewMusic.style.top = musicPosYEl.value + '%';
-            previewMusic.style.fontSize = musicSizeEl.value + 'px';
-        }
-        
-        if (previewDate && dateSizeEl && datePosYEl) {
-            previewDate.style.left = '50%';
-            previewDate.style.top = datePosYEl.value + '%';
-            previewDate.style.fontSize = dateSizeEl.value + 'px';
-        }
-        
-        // TRT stays in fixed position
-        if (previewTrt) {
-            previewTrt.style.left = '50%';
-            previewTrt.style.top = '85%';
-        }
-        
-        // Update text colors
-        if (previewTitle) previewTitle.style.color = titleColor;
-        if (previewDate) previewDate.style.color = dateColor;
-        if (previewEvs) previewEvs.style.color = titleColor; // EVS uses title color
-        if (previewMusic) previewMusic.style.color = musicColor;
-        if (previewTrt) previewTrt.style.color = '#ffffff'; // TRT stays white
         
         // Update preview with current parsed data if available
         if (this.parsedData && this.parsedData.items && this.parsedData.items.length > 0) {

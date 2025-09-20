@@ -4,10 +4,12 @@ var cachedMogrtPath = null;
 var cachedBarsAndToneItem = null;
 var barsAndToneMissingLogged = false;
 var cachedBlackVideoItem = null; // Reset cache to force regeneration
+var blackImportAttempted = false; // Track if we've already tried importing BLACK.png
 
 function clearBlackVideoCache() {
     cachedBlackVideoItem = null;
     blackVideoMissingLogged = false;
+    blackImportAttempted = false; // Reset import attempt flag
     $.writeln('Black video cache cleared - will regenerate with correct duration');
 }
 var qeDomEnabled = false;
@@ -263,7 +265,7 @@ function detectDropFrame(sequence, originalTimecode) {
                 return true;
             }
             if (typeof format === 'number') {
-                if (format === 101 || format === 102 || format === 123) {
+                if (format === 101 || format === 102 || format === 106 || format === 123) {
                     return true;
                 }
             }
@@ -950,7 +952,7 @@ function computeSlateTimings(sequence, count, options) {
     if (firstSlateTicks < 0) {
         firstSlateTicks = 0;
     }
-
+    
     var frameRate = detectSequenceFrameRate(sequence);
     if (!frameRate || !isFinite(frameRate) || frameRate <= 0) {
         frameRate = 30;
@@ -999,10 +1001,71 @@ function computeSlateTimings(sequence, count, options) {
 
     var slateFrames = secondsToFrameCount(slateSeconds);
     var blackFrames = secondsToFrameCount(blackSeconds);
+    
+    // Precise frame calculation for 59.94 fps sequences  
+    var dropFrame = detectDropFrame(sequence, null);
+    if (Math.abs(frameRate - 59.9400599400599) < 0.001) {
+        if (dropFrame) {
+            // For 59.94 drop frame: calculate exact frames using timecode boundaries
+            if (slateSeconds === 5) {
+                // Calculate frames from 00:59:50:00 to 00:59:55:00
+                var slateStartFrames = framesFromTimecodeComponents(0, 59, 50, 0, frameRate, dropFrame);
+                var slateEndFrames = framesFromTimecodeComponents(0, 59, 55, 0, frameRate, dropFrame);
+                slateFrames = slateEndFrames - slateStartFrames;
+                $.writeln('59.94fps drop frame precision: Using ' + slateFrames + ' frames for 5-second slate duration (was ' + secondsToFrameCount(slateSeconds) + ')');
+            }
+            if (blackSeconds === 5) {
+                // Calculate frames from 00:59:55:00 to 01:00:00:00
+                var blackStartFrames = framesFromTimecodeComponents(0, 59, 55, 0, frameRate, dropFrame);
+                var blackEndFrames = framesFromTimecodeComponents(1, 0, 0, 0, frameRate, dropFrame);
+                blackFrames = blackEndFrames - blackStartFrames;
+                $.writeln('59.94fps drop frame precision: Using ' + blackFrames + ' frames for 5-second black duration (was ' + secondsToFrameCount(blackSeconds) + ')');
+            }
+        } else {
+            // For 59.94 non-drop frame: use 300 frames
+            if (slateSeconds === 5) {
+                slateFrames = 300; // Exact 5 seconds at 59.94 non-drop frame
+                $.writeln('59.94fps non-drop frame precision: Using 300 frames for 5-second slate duration (was ' + secondsToFrameCount(slateSeconds) + ')');
+            }
+            if (blackSeconds === 5) {
+                blackFrames = 300; // Exact 5 seconds for black to end at round timecode
+                $.writeln('59.94fps non-drop frame precision: Using 300 frames for 5-second black duration (was ' + secondsToFrameCount(blackSeconds) + ')');
+            }
+        }
+    } else {
+        // Keep 302 frame override for testing other frame rates
+        if (slateSeconds === 5) {
+            slateFrames = 302;
+            $.writeln('Override: Using 302 frames for 5-second slate duration (was ' + secondsToFrameCount(slateSeconds) + ')');
+        }
+        if (blackSeconds === 5) {
+            blackFrames = 302;
+            $.writeln('Override: Using 302 frames for 5-second black duration (was ' + secondsToFrameCount(blackSeconds) + ')');
+        }
+    }
     var intervalSeconds = intervalMinutes * 60;
     var intervalFrames = Math.round(intervalSeconds * frameRate);
     if (!isFinite(intervalFrames) || intervalFrames <= 0) {
         intervalFrames = slateFrames + blackFrames;
+    }
+    
+    // Fix 59.94 fps interval math for drop frame timecode
+    var dropFrame = detectDropFrame(sequence, null);
+    if (Math.abs(frameRate - 59.9400599400599) < 0.001 && intervalMinutes === 1) {
+        if (dropFrame) {
+            // For drop frame, calculate exact frames between minute boundaries
+            // From 00:59:50:00 to 01:00:50:00 should be exactly 1 minute in drop frame timecode
+            var startTimecode = "00:59:50:00";
+            var endTimecode = "01:00:50:00";
+            var startFrames = framesFromTimecodeComponents(0, 59, 50, 0, frameRate, dropFrame);
+            var endFrames = framesFromTimecodeComponents(1, 0, 50, 0, frameRate, dropFrame);
+            intervalFrames = endFrames - startFrames;
+            $.writeln('59.94fps drop frame correction: Using ' + intervalFrames + ' frames for 1-minute interval (calculated from timecode boundaries)');
+        } else {
+            // Non-drop frame 59.94: use exact calculation
+            intervalFrames = 3600;
+            $.writeln('59.94fps non-drop frame correction: Using 3600 frames for 1-minute interval (was ' + Math.round(60 * frameRate) + ')');
+        }
     }
     if (intervalFrames < (slateFrames + blackFrames)) {
         $.writeln("Interval minutes too small for slate+black duration; extending spacing automatically.");
@@ -1028,7 +1091,9 @@ function computeSlateTimings(sequence, count, options) {
 
     var placements = [];
     for (var i = 0; i < count; i++) {
-        var slateStart = firstSlateTicks + (intervalTicks * i);
+        // Calculate exact timecode for each slate to avoid cumulative errors
+        var targetSlateTimecode = calculateSlateTimecode(firstTimecode, i, intervalMinutes);
+        var slateStart = rawTimecodeStringToTicks(targetSlateTimecode, sequence) - sequenceStartTicks;
         var blackStart = slateStart + slateDurationTicks;
         var blackEnd = blackStart + blackDurationTicks;
         $.writeln('Slate ' + (i + 1) + ' timing: slateStart=' + ticksToTime(slateStart) + ', blackStart=' + ticksToTime(blackStart) + ', blackEnd=' + ticksToTime(blackEnd) + ', interval=' + intervalMinutes + 'min');
@@ -1050,6 +1115,29 @@ function computeSlateTimings(sequence, count, options) {
         blackFrames: blackFrames,
         intervalFrames: intervalFrameTotal
     };
+}
+
+function calculateSlateTimecode(firstTimecode, slateIndex, intervalMinutes) {
+    // Parse the first timecode
+    var parts = firstTimecode.split(/[;:]/);
+    var hours = parseInt(parts[0], 10);
+    var minutes = parseInt(parts[1], 10);
+    var seconds = parseInt(parts[2], 10);
+    var frames = parseInt(parts[3], 10);
+    
+    // Calculate target time for this slate
+    var totalMinutes = hours * 60 + minutes + (slateIndex * intervalMinutes);
+    var targetHours = Math.floor(totalMinutes / 60);
+    var targetMinutes = totalMinutes % 60;
+    
+    // Format back to timecode string (keep same frame and second)
+    var targetTimecode = padZero(targetHours) + ';' + padZero(targetMinutes) + ';' + padZero(seconds) + ';' + padZero(frames);
+    
+    return targetTimecode;
+}
+
+function padZero(num) {
+    return (num < 10 ? '0' : '') + num;
 }
 
 function fileExistsAtPath(path) {
@@ -1537,7 +1625,7 @@ buildSlatesInTimeline = function(dataString) {
                 builtClips.push(slateClip);
 
                 $.writeln("About to update MOGRT properties for slate " + (slateIndex + 1));
-                diagnoseMOGRTClip(slateClip);
+                // diagnoseMOGRTClip(slateClip); // Disabled verbose diagnostics
                 updateMOGRTProperties(slateClip, data, slateItems[slateIndex]);
                 $.writeln("Finished updating MOGRT properties for slate " + (slateIndex + 1));
 
@@ -1545,6 +1633,7 @@ buildSlatesInTimeline = function(dataString) {
                 insertToneFrame(sequence, toneTrackIndex, slateStartTicks, frameDurationTicks, "TONE START - " + ticksToTime(slateStartTicks));
                 // Put black video on the same track as MOGRTs (track 0)
                 var blackVideoTrack = videoTrackOffset;
+                $.writeln('About to call insertBlackVideo for slate ' + (slateIndex + 1) + ': blackStartTicks=' + blackStartTicks + ', blackDurationTicks=' + blackDurationTicks);
                 insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks, blackVideoTrack, frameDurationTicks);
                 insertToneFrame(sequence, toneTrackIndex, slateStartTicks + slateDurationTicks - frameDurationTicks, frameDurationTicks, "TONE END - " + ticksToTime(slateStartTicks + slateDurationTicks));
 
@@ -1666,8 +1755,6 @@ function updateMOGRTProperties(clip, data, slateItem) {
         var evsName = slateItem.evs || data.parsedData.evs || "";
         var musicCut = slateItem.music || data.parsedData.music || "";
         var trtValue = slateItem.trt || data.parsedData.trt || "";
-        var logoSettings = data.logo || {};
-        var typography = data.typography || {};
         
         $.writeln("Data to set - Title: " + slateTitle + ", Project: " + projectName + ", EVS: " + evsName + ", Music: " + musicCut + ", TRT: " + trtValue + ", Date: " + dateText);
         
@@ -1683,11 +1770,7 @@ function updateMOGRTProperties(clip, data, slateItem) {
                 if (properties && properties.numItems > 0) {
                     $.writeln("MGT component has " + properties.numItems + " properties");
                     
-                    // List all available properties first
-                    for (var i = 0; i < properties.numItems; i++) {
-                        var prop = properties[i];
-                        $.writeln("Property " + i + ": " + prop.displayName + " (value: " + prop.getValue() + ")");
-                    }
+                    // Verbose property listing disabled for cleaner logs
                     
                     // Set properties using getParamForDisplayName with dynamic scaling
                     applyTextUpdates(properties, [
@@ -1698,9 +1781,7 @@ function updateMOGRTProperties(clip, data, slateItem) {
                         { names: ["TRT VALUE", "TRT"], value: trtValue, label: "TRT" }
                     ]);
 
-                    // Apply logo and typography adjustments once after text updates
-                    applyLogoSettings(properties, logoSettings);
-                    applyTypographyTweaks(properties, typography);
+                    $.writeln("=== LETTING AE EXPRESSIONS HANDLE ALL FONT SIZING ===");
                     
                 } else {
                     $.writeln("MGT component has no properties - MOGRT may not have exposed parameters");
@@ -1768,13 +1849,27 @@ function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previ
 
             var enforcedRange = false;
             try {
-                // Set the clip duration directly using the calculated ticks
-                var clipEndTicks = startTicks + Math.max(1, durationTicks);
+                // Use the calculated durationTicks instead of hardcoded 5.0 seconds
+                // This respects drop frame calculations for exact timing
+                var clipEndTicks = startTicks + durationTicks;
+                
+                $.writeln('Setting BLACK clip duration: ' + durationTicks + ' ticks (' + (durationTicks / ticksPerSecond()) + ' seconds)');
                 setTrackItemTimeRange(blackClip, startTicks, clipEndTicks);
                 enforcedRange = true;
-                $.writeln('Set black clip range: start=' + ticksToTime(startTicks) + ', end=' + ticksToTime(clipEndTicks) + ' (duration=' + (durationTicks/ticksPerSecond()) + 's)');
+                $.writeln('Set black clip range: start=' + ticksToTime(startTicks) + ', end=' + ticksToTime(clipEndTicks) + ' (drop frame corrected)');
             } catch (rangeError) {
-                $.writeln('Warning: Could not enforce black clip duration via ticks: ' + rangeError.toString());
+                $.writeln('Warning: Could not set black clip duration via ticks: ' + rangeError.toString());
+                // Try fallback method
+                try {
+                    var exactEndSeconds = (startTicks / ticksPerSecond()) + 5.0;
+                    if (blackClip.end && blackClip.end.seconds !== undefined) {
+                        blackClip.end.seconds = exactEndSeconds;
+                        $.writeln('Fallback: Set black clip end to exactly 5.0 seconds via seconds property');
+                        enforcedRange = true;
+                    }
+                } catch (fallbackError) {
+                    $.writeln('Fallback duration setting also failed: ' + fallbackError.toString());
+                }
             }
 
             if (!enforcedRange) {
@@ -1869,9 +1964,12 @@ function insertToneFrame(sequence, audioTrackIndex, startTicks, frameDurationTic
 
 function findBlackVideo(sequence) {
     try {
+        $.writeln('findBlackVideo() called - searching for BLACK.png');
+        // Check if we already have a cached item that's still valid
         if (cachedBlackVideoItem) {
             try {
                 if (cachedBlackVideoItem.name) {
+                    $.writeln('Using cached black item: ' + cachedBlackVideoItem.name);
                     return cachedBlackVideoItem;
                 }
             } catch (_) {
@@ -1879,40 +1977,105 @@ function findBlackVideo(sequence) {
             }
         }
 
-        // Search for existing black video items in project first (covers manually created assets)
-        var rootItem = app.project.rootItem;
-        if (rootItem && rootItem.children) {
-            for (var i = 0; i < rootItem.children.numItems; i++) {
-                var item = rootItem.children[i];
-                if (!item || !item.name) {
-                    continue;
-                }
-                var lower = item.name.toLowerCase();
-                if (lower.indexOf('slate builder black') !== -1 || lower.indexOf('black video') !== -1) {
-                    $.writeln('Found existing black video item: ' + item.name);
-                    cachedBlackVideoItem = item;
-                    blackVideoMissingLogged = false;
-                    return item;
-                }
+        // Search for existing black video items in project (including bins)
+        var foundItem = findProjectItemRecursive(app.project.rootItem, function(item) {
+            if (!item || !item.name) {
+                return false;
             }
+            var lower = item.name.toLowerCase();
+            return (lower.indexOf('slate builder black') !== -1 || 
+                    lower.indexOf('black video') !== -1 || 
+                    lower.indexOf('black.png') !== -1);
+        });
+        
+        if (foundItem) {
+            $.writeln('Found existing black item: ' + foundItem.name);
+            cachedBlackVideoItem = foundItem;
+            blackVideoMissingLogged = false;
+            return foundItem;
         }
 
-        // Attempt to generate a new black video asset via available APIs
-        // Use the maximum duration we might need (10 seconds is safe for most use cases)
-        var generated = createBlackVideoItem(sequence, 10);
-        if (generated) {
-            cachedBlackVideoItem = generated;
-            blackVideoMissingLogged = false;
-            return generated;
+        // Only try to import if we haven't already tried and failed
+        if (!blackImportAttempted) {
+            blackImportAttempted = true;
+            var blackPngPath = '/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLACK.png';
+            $.writeln('Attempting to import BLACK.png from: ' + blackPngPath);
+            var imported = importBlackPngFile(blackPngPath);
+            if (imported) {
+                cachedBlackVideoItem = imported;
+                blackVideoMissingLogged = false;
+                $.writeln('Successfully cached imported BLACK.png');
+                return imported;
+            } else {
+                $.writeln('BLACK.png import failed - no item returned');
+            }
+        } else {
+            $.writeln('BLACK.png import already attempted - skipping');
         }
 
         if (!blackVideoMissingLogged) {
             blackVideoMissingLogged = true;
-            $.writeln('No black video found in project. Please manually create: Project Panel > New Item > Black Video');
-            $.writeln('Black video clips will be skipped until you add a black video item to the project.');
+            $.writeln('Could not import BLACK.png - black video clips will be skipped');
         }
     } catch (error) {
         $.writeln('findBlackVideo error: ' + error.toString());
+    }
+    return null;
+}
+
+function importBlackPngFile(blackPngPath) {
+    try {
+        if (!app || !app.project) {
+            $.writeln('importBlackPngFile: app.project unavailable');
+            return null;
+        }
+
+        var file = new File(blackPngPath);
+        if (!file.exists) {
+            $.writeln('importBlackPngFile: BLACK.png not found at ' + blackPngPath);
+            return null;
+        }
+
+        var destinationBin = ensureSlateBuilderBin();
+        var importTarget = destinationBin || app.project.rootItem;
+        
+        if (app.project.importFiles) {
+            try {
+                var beforeCount = (app.project.rootItem && app.project.rootItem.children) ? app.project.rootItem.children.numItems : 0;
+                var importResult = app.project.importFiles([blackPngPath], true, importTarget, false);
+                
+                if (importResult) {
+                    $.writeln('Import successful, searching for imported BLACK.png...');
+                    
+                    // Search recursively for the newly imported item
+                    var importedItem = findProjectItemRecursive(app.project.rootItem, function(item) {
+                        if (!item || !item.name) {
+                            return false;
+                        }
+                        var lower = item.name.toLowerCase();
+                        return lower.indexOf('black.png') !== -1;
+                    });
+                    
+                    if (importedItem) {
+                        try {
+                            importedItem.name = 'Slate Builder Black PNG';
+                        } catch (_) {}
+                        $.writeln('Successfully imported BLACK.png: ' + importedItem.name + ' (timeline duration will be set on insertion)');
+                        return importedItem;
+                    } else {
+                        $.writeln('Import reported success but could not find BLACK.png in project');
+                    }
+                } else {
+                    $.writeln('importBlackPngFile: importFiles returned false');
+                }
+            } catch (importError) {
+                $.writeln('importBlackPngFile import error: ' + importError.toString());
+            }
+        } else {
+            $.writeln('importBlackPngFile: app.project.importFiles not available');
+        }
+    } catch (error) {
+        $.writeln('importBlackPngFile error: ' + error.toString());
     }
     return null;
 }
@@ -2314,127 +2477,6 @@ function trySetMediaParam(param, file) {
     return false;
 }
 
-function applyLogoSettings(properties, logoSettings) {
-    if (!properties || !logoSettings) {
-        return;
-    }
-
-    try {
-        if (logoSettings.path && logoSettings.path !== "") {
-            var logoFile = new File(logoSettings.path);
-            if (logoFile.exists) {
-                var logoParam = getMogrtParam(properties, "LOGO");
-                if (logoParam) {
-                    var mediaApplied = trySetMediaParam(logoParam, logoFile);
-                    if (mediaApplied) {
-                        $.writeln("Applied logo media from: " + logoFile.fsName);
-                    } else {
-                        $.writeln("Failed to apply logo media using available setters");
-                    }
-                } else {
-                    $.writeln("Logo parameter not found in mogrt properties");
-                }
-            } else {
-                $.writeln("Logo file missing on disk: " + logoSettings.path);
-            }
-        }
-
-        if (logoSettings.position && typeof logoSettings.position.x === 'number' && typeof logoSettings.position.y === 'number') {
-            var positionParam = getMogrtParam(properties, "LOGO Position");
-            if (positionParam) {
-                trySetParamValue(positionParam, {
-                    x: logoSettings.position.x,
-                    y: logoSettings.position.y
-                });
-            }
-        }
-
-        if (typeof logoSettings.scale === 'number' && !isNaN(logoSettings.scale)) {
-            var scaleParam = getMogrtParam(properties, "LOGO Scale");
-            if (scaleParam) {
-                var scaleNum = Number(logoSettings.scale);
-                if (!isNaN(scaleNum)) {
-                    trySetParamValue(scaleParam, [scaleNum, scaleNum, scaleNum]);
-                }
-            }
-        }
-    } catch (applyError) {
-        $.writeln("applyLogoSettings error: " + applyError.toString());
-    }
-}
-
-function applyTypographyTweaks(properties, typography) {
-    if (!properties || !typography) {
-        return;
-    }
-
-    var numberOrNull = function(value) {
-        var num = Number(value);
-        return isNaN(num) ? null : num;
-    };
-
-    try {
-        // Try multiple possible parameter names for each text element
-        // Skip all font size controls - let AE expressions handle everything
-        $.writeln("=== LETTING AE EXPRESSIONS HANDLE ALL FONT SIZING ===");
-        var sizeMappings = [];
-
-        for (var i = 0; i < sizeMappings.length; i++) {
-            var mapping = sizeMappings[i];
-            if (mapping.value && mapping.value > 0) {
-                var sizeParam = findMogrtParamByNames(properties, mapping.names);
-                if (sizeParam) {
-                    var success = trySetParamValue(sizeParam, mapping.value);
-                    if (success) {
-                        $.writeln("Set " + mapping.label + " font size to " + mapping.value + "px");
-                    }
-                } else {
-                    $.writeln("Font size parameter not found for " + mapping.label + " (tried: " + mapping.names.join(", ") + ")");
-                }
-            }
-        }
-
-        // Try position tweaks as well
-        var positionMappings = [
-            { 
-                names: ["Title Position Y", "PROJECT NAME Position Y", "TITLE Position Y"], 
-                value: typography.title ? numberOrNull(typography.title.posY) : null,
-                label: "title position Y"
-            },
-            { 
-                names: ["EVS Position Y", "EVS NAME Position Y"], 
-                value: typography.evs ? numberOrNull(typography.evs.posY) : null,
-                label: "EVS position Y"
-            },
-            { 
-                names: ["Music Position Y", "MUSIC CUT Position Y"], 
-                value: typography.music ? numberOrNull(typography.music.posY) : null,
-                label: "music position Y"
-            },
-            { 
-                names: ["Date Position Y", "DATE Position Y"], 
-                value: typography.date ? numberOrNull(typography.date.posY) : null,
-                label: "date position Y"
-            }
-        ];
-
-        for (var j = 0; j < positionMappings.length; j++) {
-            var posMapping = positionMappings[j];
-            if (posMapping.value && posMapping.value > 0) {
-                var posParam = findMogrtParamByNames(properties, posMapping.names);
-                if (posParam) {
-                    var posSuccess = trySetParamValue(posParam, posMapping.value);
-                    if (posSuccess) {
-                        $.writeln("Set " + posMapping.label + " to " + posMapping.value);
-                    }
-                }
-            }
-        }
-
-    } catch (typoError) {
-        $.writeln("applyTypographyTweaks error: " + typoError.toString());
-    }
-}
 
 function diagnoseMOGRTClip(clip) {
     try {

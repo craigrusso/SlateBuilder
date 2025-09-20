@@ -7,6 +7,10 @@ import { insertMogrtSlate } from './mogrtAdapter';
 declare const require: (module: string) => any;
 const { premierepro: app } = require('uxp');
 
+// Cache for BLACK.png import
+let cachedBlackItem: any = null;
+let blackImportAttempted = false;
+
 export interface UndoGroup {
   label: string;
   operations: Array<() => Promise<void>>;
@@ -230,12 +234,47 @@ async function createMogrtBasedGraphic(
 
 export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> {
   try {
-    const blackClip = await app.project.createColorMatte({
-      color: '#000000',
-      width: sequence.frameSizeHorizontal,
-      height: sequence.frameSizeVertical,
-      pixelAspectRatio: 1.0,
-    });
+    // Use cached item if available
+    let blackItem = cachedBlackItem;
+    
+    if (!blackItem) {
+      blackItem = await findBlackPngItem();
+      if (blackItem) {
+        // Ensure existing item has correct 5-second duration
+        try {
+          if (typeof blackItem.setInPoint === 'function' && typeof blackItem.setOutPoint === 'function') {
+            blackItem.setInPoint(0);
+            blackItem.setOutPoint(5.01); // 5.01 to ensure we get exactly 5 seconds
+            console.log('Updated existing BLACK.png duration to 5.01 seconds');
+          }
+        } catch (durationError) {
+          console.warn('Could not update existing BLACK.png duration:', durationError);
+        }
+        
+        cachedBlackItem = blackItem;
+        console.log('Found and cached existing BLACK.png item');
+      }
+    }
+    
+    if (!blackItem && !blackImportAttempted) {
+      blackImportAttempted = true;
+      blackItem = await importBlackPng();
+      if (blackItem) {
+        cachedBlackItem = blackItem;
+        console.log('Imported and cached BLACK.png');
+      }
+    }
+    
+    if (!blackItem) {
+      // Fallback to color matte if PNG not available
+      console.warn('BLACK.png not available, falling back to color matte');
+      blackItem = await app.project.createColorMatte({
+        color: '#000000',
+        width: sequence.frameSizeHorizontal,
+        height: sequence.frameSizeVertical,
+        pixelAspectRatio: 1.0,
+      });
+    }
 
     const fps = getSequenceFps(sequence);
     const primaryTrack = sequence?.videoTracks?.[0];
@@ -246,7 +285,7 @@ export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> 
     const blackInTicks = framesToTicks(spec.blackInFrames, fps);
     const blackOutTicks = framesToTicks(spec.blackOutFrames, fps);
 
-    const clip = await primaryTrack.insertClip(blackClip, blackInTicks);
+    const clip = await primaryTrack.insertClip(blackItem, blackInTicks);
     clip.end = blackOutTicks;
     clip.name = `BLACK – ${spec.timecode}`;
     
@@ -258,6 +297,75 @@ export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> 
     const message = error instanceof Error ? error.message : 'Unknown error';
     throw new Error(`Black clip creation failed: ${message}`);
   }
+}
+
+async function findBlackPngItem(): Promise<any> {
+  try {
+    if (!app?.project?.rootItem?.children) {
+      return null;
+    }
+
+    const children = app.project.rootItem.children;
+    for (let i = 0; i < children.length; i++) {
+      const item = children[i];
+      if (item?.name) {
+        const name = item.name.toLowerCase();
+        if (name.includes('slate builder black') || name.includes('black.png')) {
+          console.log('Found existing black PNG item:', item.name);
+          return item;
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Error finding black PNG item:', error);
+  }
+  return null;
+}
+
+async function importBlackPng(): Promise<any> {
+  try {
+    const blackPngPath = '/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLACK.png';
+    
+    // Check if file exists using UXP file system
+    const { storage } = require('uxp');
+    const fs = storage.localFileSystem;
+    
+    try {
+      const file = await fs.getEntryWithUrl(`file://${blackPngPath}`);
+      if (file) {
+        // Import the file
+        if (app.project.importFiles) {
+          const result = await app.project.importFiles([blackPngPath], true, app.project.rootItem, false);
+          if (result) {
+            // Find the imported item
+            const importedItem = await findBlackPngItem();
+            if (importedItem) {
+              // Set the duration to exactly 5 seconds to override Premiere's default
+              try {
+                if (typeof importedItem.setInPoint === 'function' && typeof importedItem.setOutPoint === 'function') {
+                  importedItem.setInPoint(0);
+                  importedItem.setOutPoint(5.01); // 5.01 to ensure we get exactly 5 seconds
+                  console.log('Set BLACK.png duration to 5.01 seconds');
+                } else {
+                  console.warn('setInPoint/setOutPoint methods not available on imported item');
+                }
+              } catch (durationError) {
+                console.warn('Could not set BLACK.png duration:', durationError);
+              }
+              
+              console.log('Successfully imported and configured BLACK.png');
+              return importedItem;
+            }
+          }
+        }
+      }
+    } catch (fileError) {
+      console.warn('Could not access BLACK.png file:', fileError);
+    }
+  } catch (error) {
+    console.error('Error importing BLACK.png:', error);
+  }
+  return null;
 }
 
 export async function addMarker(
