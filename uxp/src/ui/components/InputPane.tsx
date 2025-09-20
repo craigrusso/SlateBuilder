@@ -148,24 +148,16 @@ export default function InputPane({ value, onChange, onParse, errors }: InputPan
 
       <div
         ref={dropZoneRef}
-        className="drop-zone"
+        className="drop-zone file-only"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
       >
-        <textarea
-          className="input-textarea"
-          value={value}
-          onChange={handleTextChange}
-          placeholder="Paste your slate data here or drag & drop a .txt/.csv file...&#10;&#10;Format:&#10;Project Name (Line 1)&#10;EVS Name (Line 2)&#10;Music Cut (Line 3)&#10;Slate Title 1&#10;Slate Title 2&#10;..."
-          rows={12}
-        />
-        
-        <div className="drop-overlay">
-          <div className="drop-content">
-            <span className="drop-icon">📁</span>
-            <p>Drop .txt or .csv file here</p>
-          </div>
+        <div className="file-drop-content">
+          <span className="drop-icon">📁</span>
+          <p><strong>Import CSV File Only</strong></p>
+          <p>Drop .csv file here or use "Choose File" button</p>
+          <p className="file-hint">Manual typing has been disabled - use CSV import for reliable data entry</p>
         </div>
       </div>
 

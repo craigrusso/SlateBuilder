@@ -40,18 +40,94 @@ class SlateBuilderCEP {
     }
     
     async waitForCEP() {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
+            const maxAttempts = 100; // 10 seconds max wait
+            
             const checkCEP = () => {
+                attempts++;
+                
                 if (window.__adobe_cep__ && typeof CSInterface === 'function') {
-                    console.log('CEP is ready');
-                    resolve();
+                    console.log('CEP is ready after', attempts, 'attempts');
+                    // Additional stability check - wait a bit more for CEP to fully stabilize
+                    setTimeout(() => resolve(), 250);
+                } else if (attempts >= maxAttempts) {
+                    console.error('CEP failed to load after', maxAttempts, 'attempts');
+                    reject(new Error('CEP initialization timeout'));
                 } else {
-                    console.log('Waiting for CEP...');
+                    console.log('Waiting for CEP... attempt', attempts);
                     setTimeout(checkCEP, 100);
                 }
             };
             checkCEP();
         });
+    }
+    
+    async loadJSXWithRetry() {
+        const methods = [
+            {
+                name: 'File Injection',
+                fn: () => this.injectJSXFromFiles(),
+                successMsg: 'JSX functions loaded successfully',
+                successType: 'success'
+            },
+            {
+                name: 'Robust Loader',
+                fn: () => this.loadJSXFilesRobust(),
+                successMsg: 'JSX functions loaded (compatibility mode)',
+                successType: 'info'
+            },
+            {
+                name: 'Critical Functions',
+                fn: () => this.injectCriticalFunctions(),
+                successMsg: 'JSX functions loaded (limited mode)',
+                successType: 'info'
+            }
+        ];
+        
+        for (const method of methods) {
+            try {
+                console.log(`Trying ${method.name}...`);
+                await method.fn();
+                
+                // Verify that functions are actually available
+                const isAvailable = await this.verifyJSXFunctions();
+                if (isAvailable) {
+                    this.jsxReady = true;
+                    console.log(`✅ ${method.name} succeeded`);
+                    this.showMessage(method.successMsg, method.successType);
+                    this.syncTimelineDefaultsFromSequence();
+                    return;
+                } else {
+                    throw new Error('Functions not available after load');
+                }
+            } catch (error) {
+                console.warn(`${method.name} failed:`, error);
+                // Continue to next method
+            }
+        }
+        
+        // All methods failed
+        console.error('All JSX loading methods failed');
+        this.showMessage('JSX load failed. Extension will run in limited mode.', 'error');
+    }
+    
+    async verifyJSXFunctions() {
+        try {
+            const cs = this.cs;
+            const hasBuild = await new Promise((resolve) => 
+                cs.evalScript('typeof buildSlatesInTimeline', (r) => resolve(r === 'function'))
+            );
+            const hasParse = await new Promise((resolve) => 
+                cs.evalScript('typeof parseInput', (r) => resolve(r === 'function'))
+            );
+            
+            console.log('JSX function verification: buildSlatesInTimeline=' + hasBuild + ', parseInput=' + hasParse);
+            return hasBuild || hasParse;
+        } catch (error) {
+            console.warn('JSX verification failed:', error);
+            return false;
+        }
     }
     
     async initializeExtension() {
@@ -68,37 +144,9 @@ class SlateBuilderCEP {
             // First paint of preview once controls exist
             setTimeout(() => this.updatePreview(), 150);
 
-            // For Premiere Pro 2025, use injection as primary method (most reliable)
-            console.log('Using injection method as primary for Premiere Pro 2025...');
-            this.injectJSXFromFiles()
-                .then(() => {
-                    this.jsxReady = true;
-                    console.log('✅ JSX files injected successfully (primary method)');
-                    this.showMessage('JSX functions loaded successfully', 'success');
-                    this.syncTimelineDefaultsFromSequence();
-                })
-                .catch(async (error) => {
-                    console.warn('File injection failed, trying direct function injection:', error);
-                    try {
-                        await this.injectCriticalFunctions();
-                        this.jsxReady = true;
-                        console.log('✅ Critical functions injected directly (fallback)');
-                        this.showMessage('JSX functions loaded (limited mode)', 'info');
-                        this.syncTimelineDefaultsFromSequence();
-                    } catch (e) {
-                        console.warn('Direct injection failed, trying robust loader:', e);
-                        try {
-                            await this.loadJSXFilesRobust();
-                            this.jsxReady = true;
-                            console.log('✅ JSX files loaded via robust loader (last resort)');
-                            this.showMessage('JSX functions loaded (compatibility mode)', 'info');
-                            this.syncTimelineDefaultsFromSequence();
-                        } catch (e2) {
-                            console.error('All JSX loading methods failed:', e2);
-                            this.showMessage('JSX load failed. Extension will run in limited mode.', 'error');
-                        }
-                    }
-                });
+            // Improved JSX loading with retry mechanism and better error handling
+            console.log('Starting JSX loading sequence...');
+            await this.loadJSXWithRetry();
 
             console.log('SlateBuilderCEP UI initialized');
         } catch (error) {

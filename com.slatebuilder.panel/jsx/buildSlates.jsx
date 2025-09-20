@@ -3,9 +3,15 @@ var builtClips = [];
 var cachedMogrtPath = null;
 var cachedBarsAndToneItem = null;
 var barsAndToneMissingLogged = false;
-var cachedBlackVideoItem = null;
-var blackVideoMissingLogged = false;
+var cachedBlackVideoItem = null; // Reset cache to force regeneration
+
+function clearBlackVideoCache() {
+    cachedBlackVideoItem = null;
+    blackVideoMissingLogged = false;
+    $.writeln('Black video cache cleared - will regenerate with correct duration');
+}
 var qeDomEnabled = false;
+var cachedExtensionPath = null;
 
 function getActiveSequenceOrThrow() {
     if (!app.project || !app.project.activeSequence) {
@@ -65,6 +71,32 @@ function ensureSlateBuilderBin() {
     } catch (binError) {
         $.writeln('ensureSlateBuilderBin error: ' + binError.toString());
     }
+    return null;
+}
+
+function findProjectItemRecursive(projectItem, matcher) {
+    if (!projectItem || !matcher) {
+        return null;
+    }
+
+    try {
+        if (matcher(projectItem)) {
+            return projectItem;
+        }
+    } catch (_) {}
+
+    try {
+        if (projectItem.children && typeof projectItem.children.numItems !== 'undefined') {
+            for (var i = 0; i < projectItem.children.numItems; i++) {
+                var child = projectItem.children[i];
+                var found = findProjectItemRecursive(child, matcher);
+                if (found) {
+                    return found;
+                }
+            }
+        }
+    } catch (_) {}
+
     return null;
 }
 
@@ -779,28 +811,9 @@ function applyTextUpdates(properties, mappings) {
         // Apply dynamic scaling if text is too long
         var displayValue = mapping.value;
         if (mapping.maxLength && displayValue && displayValue.length > mapping.maxLength) {
-            // Try to scale down font size based on text length
-            var scaleFactor = Math.max(0.6, mapping.maxLength / displayValue.length);
-            $.writeln('Text "' + displayValue + '" is too long (' + displayValue.length + ' chars), applying scale factor: ' + scaleFactor);
-            
-            // Look for font size parameter to scale down
-            var fontSizeNames = [
-                mapping.names[0] + " Font Size",
-                mapping.names[0] + " Size", 
-                mapping.label + " Font Size",
-                mapping.label + " Size"
-            ];
-            var fontSizeParam = findMogrtParamByNames(properties, fontSizeNames);
-            if (fontSizeParam) {
-                try {
-                    var currentSize = fontSizeParam.getValue();
-                    var newSize = Math.round(currentSize * scaleFactor);
-                    fontSizeParam.setValue(newSize, true);
-                    $.writeln('Scaled ' + mapping.label + ' font size from ' + currentSize + ' to ' + newSize);
-                } catch (scaleError) {
-                    $.writeln('Font scaling failed for ' + mapping.label + ': ' + scaleError.toString());
-                }
-            }
+            // DISABLED: Let AE expressions handle all scaling - no manual font size changes
+            $.writeln('Text "' + displayValue + '" is ' + displayValue.length + ' chars - letting AE expression handle scaling');
+            // Manual font scaling disabled to preserve AE auto-scaling expressions
         }
         
         try {
@@ -811,8 +824,9 @@ function applyTextUpdates(properties, mappings) {
             }
             $.writeln('Found text parameter: ' + param.displayName + ' (target: ' + (mapping.names || []).join(',') + ')');
             try {
+                // Set text exactly like a user would type it - no font size interference
                 param.setValue(displayValue, true);
-                $.writeln('Set ' + mapping.label + ' using direct setValue: ' + displayValue);
+                $.writeln('Set ' + mapping.label + ' text: ' + displayValue);
                 continue;
             } catch (directError) {
                 $.writeln('Direct setValue failed for ' + param.displayName + ': ' + directError.toString());
@@ -827,7 +841,7 @@ function applyTextUpdates(properties, mappings) {
                         jsonVal.fontTextRunLength = [displayValue.length];
                     }
                     param.setValue(JSON.stringify(jsonVal), true);
-                    $.writeln('Set ' + mapping.label + ' via JSON payload: ' + displayValue);
+                    $.writeln('Set ' + mapping.label + ' via JSON: ' + displayValue);
                 } else {
                     $.writeln('Current value not JSON for ' + param.displayName + '; skipping JSON approach.');
                 }
@@ -839,6 +853,9 @@ function applyTextUpdates(properties, mappings) {
         }
     }
 }
+
+// Function removed - no longer forcing expression refresh
+// Your AE expressions should work naturally when text is set
 
 function setTrackItemTimeRange(clip, startTicks, endTicks) {
     try {
@@ -934,20 +951,80 @@ function computeSlateTimings(sequence, count, options) {
         firstSlateTicks = 0;
     }
 
-    var intervalTicks = Math.round(intervalMinutes * 60 * ticksPerSecond());
-    var slateDurationTicks = Math.round(slateSeconds * ticksPerSecond());
-    var blackDurationTicks = Math.round(blackSeconds * ticksPerSecond());
-    
-    // Add frame compensation for rounding issues at 59.94fps
     var frameRate = detectSequenceFrameRate(sequence);
-    var frameDurationTicks = Math.round(ticksPerSecond() / frameRate);
-    // Add 2 frames to ensure we get exactly 5:00 seconds
-    blackDurationTicks = blackDurationTicks + (frameDurationTicks * 2);
-
-    if (intervalTicks < (slateDurationTicks + blackDurationTicks)) {
-        $.writeln("Interval minutes too small for slate+black duration; extending spacing automatically.");
-        intervalTicks = slateDurationTicks + blackDurationTicks;
+    if (!frameRate || !isFinite(frameRate) || frameRate <= 0) {
+        frameRate = 30;
     }
+
+    var ticksPerFrameExact = ticksPerSecond() / frameRate;
+    if (!isFinite(ticksPerFrameExact) || ticksPerFrameExact <= 0) {
+        ticksPerFrameExact = ticksPerSecond() / 30;
+        frameRate = 30;
+    }
+
+    var frameDurationTicks = Math.max(1, Math.round(ticksPerFrameExact));
+
+    function secondsToFrameCount(seconds) {
+        var numeric = Number(seconds);
+        if (isNaN(numeric) || !isFinite(numeric)) {
+            numeric = 0;
+        }
+        if (numeric <= 0) {
+            return 1;
+        }
+        
+        // For dropframe sequences, we need precise frame calculations
+        var dropFrame = detectDropFrame(sequence, null);
+        if (dropFrame && (Math.abs(frameRate - 29.97) < 0.02 || Math.abs(frameRate - 59.94) < 0.02)) {
+            // Use exact frame count calculation for dropframe timecode
+            var nominalFrameRate = (Math.abs(frameRate - 29.97) < 0.02) ? 30 : 60;
+            var exactFrames = Math.round(numeric * nominalFrameRate);
+            
+            // For dropframe, ensure we have the exact number of frames for clean timing
+            if (exactFrames <= 0) {
+                exactFrames = 1;
+            }
+            $.writeln('secondsToFrameCount: ' + numeric + 's = ' + exactFrames + ' frames (dropframe=' + dropFrame + ', nominalRate=' + nominalFrameRate + ')');
+            return exactFrames;
+        } else {
+            // Non-dropframe calculation
+            var frames = Math.round(numeric * frameRate);
+            if (frames <= 0) {
+                frames = 1;
+            }
+            $.writeln('secondsToFrameCount: ' + numeric + 's = ' + frames + ' frames (non-dropframe, frameRate=' + frameRate + ')');
+            return frames;
+        }
+    }
+
+    var slateFrames = secondsToFrameCount(slateSeconds);
+    var blackFrames = secondsToFrameCount(blackSeconds);
+    var intervalSeconds = intervalMinutes * 60;
+    var intervalFrames = Math.round(intervalSeconds * frameRate);
+    if (!isFinite(intervalFrames) || intervalFrames <= 0) {
+        intervalFrames = slateFrames + blackFrames;
+    }
+    if (intervalFrames < (slateFrames + blackFrames)) {
+        $.writeln("Interval minutes too small for slate+black duration; extending spacing automatically.");
+        intervalFrames = slateFrames + blackFrames;
+    }
+
+    var slateDurationTicks = frameDurationTicks * Math.max(1, slateFrames);
+    var blackDurationTicks = frameDurationTicks * Math.max(1, blackFrames);
+    var intervalFrameTotal = Math.max(slateFrames + blackFrames, intervalFrames);
+    var intervalTicks = frameDurationTicks * intervalFrameTotal;
+    
+    // Debug logging for timing calculations
+    $.writeln('=== TIMING CALCULATION DEBUG ===');
+    $.writeln('Sequence: ' + (sequence ? sequence.name : 'Unknown'));
+    $.writeln('Frame Rate: ' + frameRate + ', Drop Frame: ' + detectDropFrame(sequence, null));
+    $.writeln('Slate Duration: ' + slateSeconds + 's = ' + slateFrames + ' frames');
+    $.writeln('Black Duration: ' + blackSeconds + 's = ' + blackFrames + ' frames');
+    $.writeln('Frame Duration Ticks: ' + frameDurationTicks);
+    $.writeln('Slate Duration Ticks: ' + slateDurationTicks);
+    $.writeln('Black Duration Ticks: ' + blackDurationTicks);
+    $.writeln('Black Duration Check: ' + (blackDurationTicks / ticksPerSecond()) + ' seconds actual');
+    $.writeln('================================');
 
     var placements = [];
     for (var i = 0; i < count; i++) {
@@ -967,7 +1044,11 @@ function computeSlateTimings(sequence, count, options) {
         placements: placements,
         slateDurationTicks: slateDurationTicks,
         blackDurationTicks: blackDurationTicks,
-        zeroPointTicks: sequenceStartTicks
+        zeroPointTicks: sequenceStartTicks,
+        frameDurationTicks: frameDurationTicks,
+        slateFrames: slateFrames,
+        blackFrames: blackFrames,
+        intervalFrames: intervalFrameTotal
     };
 }
 
@@ -1260,7 +1341,11 @@ buildSlatesInTimeline = function(dataString) {
 
     var response;
     try {
-        $.writeln("SlateBuilder::buildSlatesInTimeline v2025-09-17A");
+        $.writeln("SlateBuilder::buildSlatesInTimeline v2025-09-19A (Fixed Black Duration)");
+        
+        // Clear black video cache to ensure we use updated logic with correct duration
+        clearBlackVideoCache();
+        
         // First check if we have a project open and an active sequence
         var activeSequence = getActiveSequenceOrThrow();
 
@@ -1401,9 +1486,6 @@ buildSlatesInTimeline = function(dataString) {
             toneTrackIndex = 0;
         }
 
-        var sequenceFrameRate = detectSequenceFrameRate(sequence);
-        var frameDurationTicks = Math.max(1, Math.round(ticksPerSecond() / sequenceFrameRate));
-
         var placementPlan = computeSlateTimings(sequence, slateItems.length, {
             startTimecode: firstSlateTimecode,
             intervalMinutes: intervalMinutes,
@@ -1411,6 +1493,12 @@ buildSlatesInTimeline = function(dataString) {
             blackDurationSeconds: blackSeconds,
             zeroPointTicks: sequenceZeroPointTicks
         });
+
+        var frameDurationTicks = placementPlan.frameDurationTicks;
+        if (!frameDurationTicks || frameDurationTicks <= 0) {
+            var fallbackFrameRate = detectSequenceFrameRate(sequence);
+            frameDurationTicks = Math.max(1, Math.round(ticksPerSecond() / fallbackFrameRate));
+        }
 
         if (placementPlan.placements.length > 0) {
             $.writeln('Timeline placement plan: firstSlateTimecode=' + firstSlateTimecode + ', firstSlateTicks=' + placementPlan.placements[0].slateStart + ', slateDurationTicks=' + placementPlan.slateDurationTicks + ', blackDurationTicks=' + placementPlan.blackDurationTicks + ', zeroPointTicks=' + sequenceZeroPointTicks);
@@ -1457,7 +1545,7 @@ buildSlatesInTimeline = function(dataString) {
                 insertToneFrame(sequence, toneTrackIndex, slateStartTicks, frameDurationTicks, "TONE START - " + ticksToTime(slateStartTicks));
                 // Put black video on the same track as MOGRTs (track 0)
                 var blackVideoTrack = videoTrackOffset;
-                insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks, blackVideoTrack);
+                insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks, blackVideoTrack, frameDurationTicks);
                 insertToneFrame(sequence, toneTrackIndex, slateStartTicks + slateDurationTicks - frameDurationTicks, frameDurationTicks, "TONE END - " + ticksToTime(slateStartTicks + slateDurationTicks));
 
                 var markerName = "PICTURE START - " + ticksToTime(pictureStartTicks);
@@ -1503,32 +1591,59 @@ buildSlatesInTimeline = function(dataString) {
 }
 
 function getExtensionPath() {
+    if (cachedExtensionPath) {
+        return cachedExtensionPath;
+    }
+
+    try {
+        if (typeof File !== 'undefined' && $.fileName) {
+            var scriptFile = new File($.fileName);
+            if (scriptFile && scriptFile.exists) {
+                var scriptFolder = scriptFile.parent;
+                if (scriptFolder) {
+                    var extensionFolder = scriptFolder.parent;
+                    if (extensionFolder) {
+                        var extensionFolderObj = new Folder(extensionFolder);
+                        if (extensionFolderObj && extensionFolderObj.exists) {
+                            cachedExtensionPath = extensionFolderObj.fsName;
+                            return cachedExtensionPath;
+                        }
+                    }
+                }
+            }
+        }
+    } catch (scriptPathError) {
+        $.writeln('getExtensionPath script reference error: ' + scriptPathError.toString());
+    }
+
     try {
         // Direct path fallback - use known CEP extension location
         var knownPath = "/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel";
         var testFolder = new Folder(knownPath);
         if (testFolder.exists) {
-            return knownPath;
+            cachedExtensionPath = testFolder.fullName || knownPath;
+            return cachedExtensionPath;
         }
-        
+
         // Alternative: Try to determine from common CEP extension locations
         var cepPaths = [
             Folder.userData.fullName + "/Adobe/CEP/extensions/com.slatebuilder.panel",
             "/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel",
             Folder.commonFiles.fullName + "/Adobe/CEP/extensions/com.slatebuilder.panel"
         ];
-        
+
         for (var i = 0; i < cepPaths.length; i++) {
-            var testFolder = new Folder(cepPaths[i]);
+            testFolder = new Folder(cepPaths[i]);
             if (testFolder.exists) {
-                return testFolder.fullName;
+                cachedExtensionPath = testFolder.fullName;
+                return cachedExtensionPath;
             }
         }
-        
-    } catch (error) {
-        $.writeln("Error getting extension path: " + error.toString());
+
+    } catch (fallbackError) {
+        $.writeln('Error getting extension path: ' + fallbackError.toString());
     }
-    
+
     return null;
 }
 
@@ -1622,7 +1737,7 @@ function updateMOGRTProperties(clip, data, slateItem) {
     }
 }
 
-function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previousEndTicks, videoTrackIndex) {
+function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previousEndTicks, videoTrackIndex, frameDurationTicks) {
     try {
         $.writeln('insertBlackVideo called for slate ' + slateIndex + ': startTicks=' + startTicks + ' (' + ticksToTime(startTicks) + '), durationTicks=' + durationTicks);
         
@@ -1650,21 +1765,32 @@ function insertBlackVideo(sequence, startTicks, durationTicks, slateIndex, previ
 
         if (blackClip) {
             blackClip.name = "BLACK - " + ticksToTime(startTicks);
-            
-            // Set black video duration using direct duration assignment
+
+            var enforcedRange = false;
             try {
-                var durationSeconds = durationTicks / ticksPerSecond();
-                if (blackClip.duration && blackClip.duration.seconds !== undefined) {
-                    blackClip.duration.seconds = durationSeconds;
-                } else if (blackClip.end && blackClip.start) {
-                    // Alternative: set end time
-                    var endSeconds = startSeconds + durationSeconds;
-                    if (blackClip.end.seconds !== undefined) {
-                        blackClip.end.seconds = endSeconds;
+                // Set the clip duration directly using the calculated ticks
+                var clipEndTicks = startTicks + Math.max(1, durationTicks);
+                setTrackItemTimeRange(blackClip, startTicks, clipEndTicks);
+                enforcedRange = true;
+                $.writeln('Set black clip range: start=' + ticksToTime(startTicks) + ', end=' + ticksToTime(clipEndTicks) + ' (duration=' + (durationTicks/ticksPerSecond()) + 's)');
+            } catch (rangeError) {
+                $.writeln('Warning: Could not enforce black clip duration via ticks: ' + rangeError.toString());
+            }
+
+            if (!enforcedRange) {
+                try {
+                    var durationSeconds = durationTicks / ticksPerSecond();
+                    if (blackClip.duration && blackClip.duration.seconds !== undefined) {
+                        blackClip.duration.seconds = durationSeconds;
+                    } else if (blackClip.end && blackClip.start) {
+                        var endSeconds = startSeconds + durationSeconds;
+                        if (blackClip.end.seconds !== undefined) {
+                            blackClip.end.seconds = endSeconds;
+                        }
                     }
+                } catch (durationError) {
+                    $.writeln('Warning: Could not set black video duration: ' + durationError.toString());
                 }
-            } catch (durationError) {
-                $.writeln('Warning: Could not set black video duration: ' + durationError.toString());
             }
 
             setClipMetadata(blackClip, slateBuilderMetadata, "true");
@@ -1722,7 +1848,14 @@ function insertToneFrame(sequence, audioTrackIndex, startTicks, frameDurationTic
                 toneClip.name = label || ('TONE - ' + ticksToTime(startTicks));
             } catch (_) {}
             
-            // tone.wav is already 1-frame, no need to trim
+            try {
+                var endTicks = startTicks + Math.max(1, frameDurationTicks);
+                setTrackItemTimeRange(toneClip, startTicks, endTicks);
+            } catch (toneRangeError) {
+                $.writeln('Warning: Could not enforce tone clip duration: ' + toneRangeError.toString());
+            }
+            
+            // Metadata marker for cleanup/identification
             setClipMetadata(toneClip, slateBuilderMetadata, "true");
             builtClips.push(toneClip);
             $.writeln('Inserted 1-frame tone audio clip at ' + ticksToTime(startTicks) + ' on audio track ' + trackIndex);
@@ -1765,7 +1898,8 @@ function findBlackVideo(sequence) {
         }
 
         // Attempt to generate a new black video asset via available APIs
-        var generated = createBlackVideoItem(sequence);
+        // Use the maximum duration we might need (10 seconds is safe for most use cases)
+        var generated = createBlackVideoItem(sequence, 10);
         if (generated) {
             cachedBlackVideoItem = generated;
             blackVideoMissingLogged = false;
@@ -1783,7 +1917,7 @@ function findBlackVideo(sequence) {
     return null;
 }
 
-function createBlackVideoItem(sequence) {
+function createBlackVideoItem(sequence, desiredDurationSeconds) {
     try {
         if (!app || !app.project) {
             $.writeln('createBlackVideoItem: app.project unavailable');
@@ -1798,27 +1932,20 @@ function createBlackVideoItem(sequence) {
 
         var info = getSequenceVideoInfo(seq);
         var frameRate = detectSequenceFrameRate(seq);
-        var targetName = 'Slate Builder Black Video';
+        var targetName = 'Slate Builder Black Video v2';
         var rootItem = app.project.rootItem;
         var destinationBin = ensureSlateBuilderBin();
+        
+        // Use desired duration if provided, otherwise default to 10 seconds (long enough for any slate)
+        var durationSeconds = (typeof desiredDurationSeconds === 'number' && desiredDurationSeconds > 0) ? desiredDurationSeconds : 10;
+        
+        // Use sequence resolution and settings
+        var width = info.width;
+        var height = info.height;
+        var pixelAspectRatio = 1.0; // Square pixels
+        $.writeln('createBlackVideoItem: creating ' + width + 'x' + height + ' (PAR=' + pixelAspectRatio + ') with duration=' + durationSeconds + ' seconds');
 
-        // First, try the documented project API if present
-        if (typeof app.project.newBlackVideo === 'function') {
-            try {
-                var beforeCount = (rootItem && rootItem.children) ? rootItem.children.numItems : 0;
-                var result = app.project.newBlackVideo(info.width, info.height, frameRate, 1, 1, targetName);
-                var created = extractProjectItemFromResult(result, rootItem, beforeCount);
-                if (created) {
-                    finalizeBlackVideoItem(created, destinationBin, targetName);
-                    $.writeln('Generated new black video via app.project.newBlackVideo');
-                    return created;
-                }
-            } catch (projectApiError) {
-                $.writeln('app.project.newBlackVideo error: ' + projectApiError.toString());
-            }
-        }
-
-        // Fallback to QE DOM if available
+        // Try QE DOM API first (this was likely the working method in your setup)
         try {
             if (typeof app.enableQE === 'function' && !qeDomEnabled) {
                 app.enableQE();
@@ -1831,13 +1958,13 @@ function createBlackVideoItem(sequence) {
         if (typeof qe !== 'undefined' && qe && qe.project && typeof qe.project.newBlackVideo === 'function') {
             try {
                 var beforeQECount = (rootItem && rootItem.children) ? rootItem.children.numItems : 0;
-                var qeResult = qe.project.newBlackVideo(info.width, info.height, frameRate, 1, 1);
+                var qeResult = qe.project.newBlackVideo(width, height, frameRate, pixelAspectRatio, durationSeconds);
                 if (qeResult) {
                     var createdQE = extractProjectItemFromResult(null, rootItem, beforeQECount);
                     if (createdQE) {
                         try { createdQE.name = targetName; } catch (_) {}
                         finalizeBlackVideoItem(createdQE, destinationBin, targetName);
-                        $.writeln('Generated new black video via qe.project.newBlackVideo');
+                        $.writeln('Generated black video via qe.project.newBlackVideo: ' + width + 'x' + height + ', PAR=' + pixelAspectRatio + ', duration=' + durationSeconds + 's');
                         return createdQE;
                     }
                 }
@@ -1846,30 +1973,35 @@ function createBlackVideoItem(sequence) {
             }
         }
 
-        // Final fallback: attempt createColorMatte if available (signature varies by version)
+        // Try regular project API  
+        if (typeof app.project.newBlackVideo === 'function') {
+            try {
+                var beforeCount = (rootItem && rootItem.children) ? rootItem.children.numItems : 0;
+                var result = app.project.newBlackVideo(width, height, frameRate, pixelAspectRatio, durationSeconds, targetName);
+                var created = extractProjectItemFromResult(result, rootItem, beforeCount);
+                if (created) {
+                    finalizeBlackVideoItem(created, destinationBin, targetName);
+                    $.writeln('Generated black video via app.project.newBlackVideo: ' + width + 'x' + height + ', PAR=' + pixelAspectRatio + ', duration=' + durationSeconds + 's');
+                    return created;
+                }
+            } catch (projectApiError) {
+                $.writeln('app.project.newBlackVideo error: ' + projectApiError.toString());
+            }
+        }
+
+        // Final fallback: createColorMatte (if available)
         if (typeof app.project.createColorMatte === 'function') {
             var beforeMatteCount = (rootItem && rootItem.children) ? rootItem.children.numItems : 0;
             try {
-                var matteResult = app.project.createColorMatte(targetName, info.width, info.height, 1, 1, 0, 0, 0);
+                var matteResult = app.project.createColorMatte(targetName, width, height, pixelAspectRatio, durationSeconds, 0, 0, 0);
                 var matteItem = extractProjectItemFromResult(matteResult, rootItem, beforeMatteCount);
                 if (matteItem) {
                     finalizeBlackVideoItem(matteItem, destinationBin, targetName);
-                    $.writeln('Generated new black video via app.project.createColorMatte (8-arg signature)');
+                    $.writeln('Generated black video via createColorMatte: ' + width + 'x' + height + ', PAR=' + pixelAspectRatio + ', duration=' + durationSeconds + 's');
                     return matteItem;
                 }
-            } catch (matteErrorEight) {
-                $.writeln('app.project.createColorMatte 8-arg error: ' + matteErrorEight.toString());
-                try {
-                    var matteResultAlt = app.project.createColorMatte(info.width, info.height, 1, targetName);
-                    var matteItemAlt = extractProjectItemFromResult(matteResultAlt, rootItem, beforeMatteCount);
-                    if (matteItemAlt) {
-                        finalizeBlackVideoItem(matteItemAlt, destinationBin, targetName);
-                        $.writeln('Generated new black video via app.project.createColorMatte (4-arg signature)');
-                        return matteItemAlt;
-                    }
-                } catch (matteErrorAlt) {
-                    $.writeln('app.project.createColorMatte alternative signature error: ' + matteErrorAlt.toString());
-                }
+            } catch (matteError) {
+                $.writeln('app.project.createColorMatte error: ' + matteError.toString());
             }
         }
 
@@ -1918,106 +2050,118 @@ function finalizeBlackVideoItem(projectItem, destinationBin, targetName) {
 }
 
 function findToneAudioClip(sequence) {
-    // First check if we already have a cached tone item
     if (cachedBarsAndToneItem) {
         try {
-            // Verify the cached item is still valid
             if (cachedBarsAndToneItem.name && cachedBarsAndToneItem.mediaPath) {
                 $.writeln('Using cached tone item: ' + cachedBarsAndToneItem.name);
                 return cachedBarsAndToneItem;
-            } else {
-                $.writeln('Cached tone item is invalid, clearing cache');
-                cachedBarsAndToneItem = null;
             }
+            $.writeln('Cached tone item is invalid, clearing cache');
         } catch (_) {
             $.writeln('Cached tone item access failed, clearing cache');
-            cachedBarsAndToneItem = null;
         }
+        cachedBarsAndToneItem = null;
     }
 
-    // Look for existing Slate Builder Tone in project first
-    try {
-        var rootItem = app.project.rootItem;
-        if (rootItem && rootItem.children) {
-            for (var i = 0; i < rootItem.children.numItems; i++) {
-                var item = rootItem.children[i];
-                if (item && item.name && item.name === 'Slate Builder Tone') {
-                    $.writeln('Found existing Slate Builder Tone item in project');
-                    cachedBarsAndToneItem = item;
-                    return item;
-                }
+    if (!app || !app.project || !app.project.rootItem) {
+        return null;
+    }
+
+    var rootItem = app.project.rootItem;
+    var destinationBin = ensureSlateBuilderBin();
+    var targetName = 'Slate Builder Tone';
+
+    function isToneItem(item) {
+        if (!item || !item.name) {
+            return false;
+        }
+        try {
+            if (item.name === targetName) {
+                return true;
             }
-        }
-    } catch (searchError) {
-        $.writeln('Error searching for existing tone: ' + searchError.toString());
+            var lower = item.name.toLowerCase();
+            if (lower.indexOf('slate builder tone') !== -1) {
+                return true;
+            }
+            if (lower.indexOf('tone') !== -1 && lower.indexOf('bar') === -1) {
+                return true;
+            }
+        } catch (_) {}
+        return false;
     }
 
-    // Import tone.wav from extension folder
+    var existing = findProjectItemRecursive(rootItem, isToneItem);
+    if (existing) {
+        try {
+            if (existing.name !== targetName) {
+                existing.name = targetName;
+            }
+        } catch (_) {}
+        try {
+            if (destinationBin && existing.moveBin) {
+                existing.moveBin(destinationBin);
+            }
+        } catch (toneMoveError) {
+            $.writeln('Unable to move tone into Slate Builder bin: ' + toneMoveError.toString());
+        }
+        cachedBarsAndToneItem = existing;
+        barsAndToneMissingLogged = false;
+        $.writeln('Found existing Slate Builder Tone item in project');
+        return existing;
+    }
+
     try {
         var extensionPath = getExtensionPath();
-        var tonePath = extensionPath + '/tone.wav';
-        
-        // Try multiple possible tone paths
-        var possiblePaths = [
-            tonePath,
-            "/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav",
-            extensionPath + "/../dist/com.slatebuilder.panel/tone.wav"
-        ];
-        
+        var possiblePaths = [];
+        if (extensionPath) {
+            possiblePaths.push(extensionPath + '/tone.wav');
+            possiblePaths.push(extensionPath + '/assets/tone.wav');
+            possiblePaths.push(extensionPath + '/../dist/com.slatebuilder.panel/tone.wav');
+        }
+        possiblePaths.push('/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav');
+
         var validTonePath = null;
         for (var p = 0; p < possiblePaths.length; p++) {
-            var testFile = new File(possiblePaths[p]);
-            if (testFile.exists) {
-                validTonePath = possiblePaths[p];
-                // Found tone.wav file
-                break;
+            var candidate = possiblePaths[p];
+            if (!candidate) {
+                continue;
             }
+            try {
+                var candidateFile = new File(candidate);
+                if (candidateFile.exists) {
+                    validTonePath = candidateFile.fsName || candidate;
+                    break;
+                }
+            } catch (_) {}
         }
-        
+
         if (!validTonePath) {
             $.writeln('ERROR: tone.wav file not found');
             return null;
         }
-        
-        tonePath = validTonePath;
-        // Extension path determined
-        
-        // Import the audio file
+
         if (app.project.importFiles) {
-            var rootItem = app.project.rootItem;
-            var itemCountBefore = rootItem.children.numItems;
-            
-            var importResult = app.project.importFiles([tonePath], true, rootItem, false);
-            // Import attempt completed
-            
+            var importTarget = destinationBin || rootItem;
+            var importResult = app.project.importFiles([validTonePath], true, importTarget, false);
             if (importResult) {
-                var itemCountAfter = rootItem.children.numItems;
-                
-                if (itemCountAfter > itemCountBefore) {
-                    // Find the newly imported item (should be the last one)
-                    var imported = rootItem.children[itemCountAfter - 1];
-                    if (imported && imported.name) {
-                        // Found imported tone audio
-                        imported.name = 'Slate Builder Tone';
-                        cachedBarsAndToneItem = imported;
-                        return imported;
-                    }
-                }
-                
-                // Fallback: search for any item with 'tone' in the name
-                // Find the newly imported item
-                for (var j = 0; j < rootItem.children.numItems; j++) {
-                    var imported = rootItem.children[j];
-                    if (imported && imported.name) {
-                        $.writeln('DEBUG: Found project item: ' + imported.name);
-                        if (imported.name.toLowerCase().indexOf('tone') >= 0) {
-                            // Found tone audio by search
-                            imported.name = 'Slate Builder Tone';
-                            cachedBarsAndToneItem = imported;
-                            return imported;
+                var importedTone = findProjectItemRecursive(rootItem, isToneItem);
+                if (importedTone) {
+                    try {
+                        importedTone.name = targetName;
+                    } catch (_) {}
+                    try {
+                        if (destinationBin && importedTone.moveBin) {
+                            importedTone.moveBin(destinationBin);
                         }
+                    } catch (toneMoveErrorImport) {
+                        $.writeln('Unable to move imported tone into Slate Builder bin: ' + toneMoveErrorImport.toString());
                     }
+                    cachedBarsAndToneItem = importedTone;
+                    barsAndToneMissingLogged = false;
+                    $.writeln('Imported tone.wav into project');
+                    return importedTone;
                 }
+                $.writeln('ERROR: Imported tone.wav but could not locate ProjectItem afterwards');
             } else {
                 $.writeln('ERROR: importFiles returned false - import failed');
             }
@@ -2231,33 +2375,9 @@ function applyTypographyTweaks(properties, typography) {
 
     try {
         // Try multiple possible parameter names for each text element
-        var sizeMappings = [
-            { 
-                names: ["Title Font Size", "PROJECT NAME Font Size", "TITLE Font Size", "Title Size"], 
-                value: typography.title ? numberOrNull(typography.title.size) : null,
-                label: "title"
-            },
-            { 
-                names: ["Project Font Size", "PROJECT NAME Font Size", "Project Size"], 
-                value: typography.title ? numberOrNull(typography.title.size) : null,
-                label: "project"
-            },
-            { 
-                names: ["EVS Font Size", "EVS NAME Font Size", "EVS Size"], 
-                value: typography.evs ? numberOrNull(typography.evs.size) : null,
-                label: "EVS"
-            },
-            { 
-                names: ["Music Font Size", "MUSIC CUT Font Size", "Music Size"], 
-                value: typography.music ? numberOrNull(typography.music.size) : null,
-                label: "music"
-            },
-            { 
-                names: ["Date Font Size", "DATE Font Size", "Date Size"], 
-                value: typography.date ? numberOrNull(typography.date.size) : null,
-                label: "date"
-            }
-        ];
+        // Skip all font size controls - let AE expressions handle everything
+        $.writeln("=== LETTING AE EXPRESSIONS HANDLE ALL FONT SIZING ===");
+        var sizeMappings = [];
 
         for (var i = 0; i < sizeMappings.length; i++) {
             var mapping = sizeMappings[i];

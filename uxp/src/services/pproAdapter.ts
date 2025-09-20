@@ -234,6 +234,7 @@ export async function createBlack(spec: SlateSpec, sequence: any): Promise<any> 
       color: '#000000',
       width: sequence.frameSizeHorizontal,
       height: sequence.frameSizeVertical,
+      pixelAspectRatio: 1.0,
     });
 
     const fps = getSequenceFps(sequence);
