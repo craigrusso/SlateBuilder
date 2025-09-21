@@ -63,8 +63,20 @@ echo "📋 Copying tone audio..."
 if [ -f "com.slatebuilder.panel/tone.wav" ]; then
     cp com.slatebuilder.panel/tone.wav dist/com.slatebuilder.panel/
     echo "✅ tone.wav included"
+elif [ -f "AE_SLATES/tone.wav" ]; then
+    cp AE_SLATES/tone.wav dist/com.slatebuilder.panel/
+    echo "✅ tone.wav included from AE_SLATES"
 else
-    echo "⚠️ tone.wav not found at com.slatebuilder.panel/tone.wav"
+    echo "⚠️ tone.wav not found in com.slatebuilder.panel/ or AE_SLATES/"
+fi
+
+# Copy BLACK.png file  
+echo "📋 Copying BLACK.png..."
+if [ -f "AE_SLATES/BLACK.png" ]; then
+    cp AE_SLATES/BLACK.png dist/com.slatebuilder.panel/
+    echo "✅ BLACK.png included"
+else
+    echo "⚠️ BLACK.png not found at AE_SLATES/BLACK.png"
 fi
 
 # Copy test data files if they exist

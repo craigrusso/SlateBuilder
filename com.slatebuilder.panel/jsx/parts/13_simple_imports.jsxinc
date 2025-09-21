@@ -1,0 +1,232 @@
+// ===== SIMPLE ASSET IMPORTS =====
+// Simplified functions for importing BLACK.png and tone.wav files
+
+function simpleImportBlackPng() {
+    failsafeLog("🔧 DEBUG: simpleImportBlackPng() called");
+    
+    // Check if already imported
+    var existing = findProjectItemRecursive(app.project.rootItem, function(item) {
+        return item && item.name && (item.name === 'BLACK.png' || item.name.indexOf('BLACK') !== -1);
+    });
+    
+    if (existing) {
+        failsafeLog("🔧 DEBUG: BLACK.png already exists in project: " + existing.name);
+        return existing;
+    }
+    
+    // Try to find extension root from current script location or cached getter
+    var extensionRoot = null;
+    try {
+        if (typeof getExtensionPath === 'function') {
+            var extPathStr = getExtensionPath();
+            if (extPathStr) {
+                extensionRoot = new Folder(extPathStr);
+                failsafeLog("🔧 DEBUG: Extension root from getExtensionPath: " + extPathStr);
+            }
+        }
+        if (!extensionRoot && $.fileName) {
+            var scriptFile = new File($.fileName);
+            var jsxFolder = scriptFile.parent; // jsx folder
+            extensionRoot = jsxFolder.parent; // extension root
+            failsafeLog("🔧 DEBUG: Extension root from script: " + extensionRoot.fsName);
+        }
+    } catch (pathError) {
+        failsafeLog("🔧 DEBUG: Could not determine extension root: " + pathError.toString());
+    }
+    
+    // Try known locations for BLACK.png
+    var candidates = [];
+    if (extensionRoot && extensionRoot.exists) {
+        candidates.push(extensionRoot.fsName + "/BLACK.png");
+    }
+    // Fallback paths
+    candidates.push("/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/BLACK.png");
+    candidates.push("/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/BLACK.png");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/com.slatebuilder.panel/BLACK.png");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLACK.png");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/dist/com.slatebuilder.panel/BLACK.png");
+    
+    for (var i = 0; i < candidates.length; i++) {
+        var path = candidates[i];
+        failsafeLog("🔧 DEBUG: Trying BLACK.png path: " + path);
+        
+        var file = new File(path);
+        if (file.exists) {
+            failsafeLog("🔧 DEBUG: Found BLACK.png, importing...");
+            try {
+                var destinationBin = ensureSlateBuilderBin();
+                var importTarget = destinationBin || app.project.rootItem;
+                app.project.importFiles([path], true, importTarget, false);
+                
+                // Find the imported item
+                var imported = findProjectItemRecursive(app.project.rootItem, function(item) {
+                    return item && item.name && item.name === 'BLACK.png';
+                });
+                
+                if (imported) {
+                    try { if (destinationBin && imported.moveBin) { imported.moveBin(destinationBin); } } catch (_) {}
+                    failsafeLog("🔧 SUCCESS: BLACK.png imported successfully");
+                    return imported;
+                } else {
+                    failsafeLog("🔧 ERROR: BLACK.png import failed - item not found");
+                }
+            } catch (importError) {
+                failsafeLog("🔧 ERROR: BLACK.png import failed: " + importError.toString());
+            }
+        } else {
+            failsafeLog("🔧 DEBUG: BLACK.png not found at: " + path);
+        }
+    }
+    
+    failsafeLog("🔧 ERROR: BLACK.png not found in any location");
+    return null;
+}
+
+function simpleImportToneWav() {
+    failsafeLog("🔧 DEBUG: simpleImportToneWav() called");
+    
+    // Check if already imported
+    var existing = findProjectItemRecursive(app.project.rootItem, function(item) {
+        return item && item.name && (item.name === 'tone.wav' || item.name.indexOf('tone') !== -1);
+    });
+    
+    if (existing) {
+        failsafeLog("🔧 DEBUG: tone.wav already exists in project: " + existing.name);
+        return existing;
+    }
+    
+    // Try to find extension root from current script location or cached getter
+    var extensionRoot = null;
+    try {
+        if (typeof getExtensionPath === 'function') {
+            var extPathStr = getExtensionPath();
+            if (extPathStr) {
+                extensionRoot = new Folder(extPathStr);
+                failsafeLog("🔧 DEBUG: Extension root from getExtensionPath: " + extPathStr);
+            }
+        }
+        if (!extensionRoot && $.fileName) {
+            var scriptFile = new File($.fileName);
+            var jsxFolder = scriptFile.parent; // jsx folder
+            extensionRoot = jsxFolder.parent; // extension root
+            failsafeLog("🔧 DEBUG: Extension root from script: " + extensionRoot.fsName);
+        }
+    } catch (pathError) {
+        failsafeLog("🔧 DEBUG: Could not determine extension root: " + pathError.toString());
+    }
+    
+    // Try known locations for tone.wav
+    var candidates = [];
+    if (extensionRoot && extensionRoot.exists) {
+        candidates.push(extensionRoot.fsName + "/tone.wav");
+    }
+    // Fallback paths
+    candidates.push("/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav");
+    candidates.push("/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/com.slatebuilder.panel/tone.wav");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/tone.wav");
+    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/dist/com.slatebuilder.panel/tone.wav");
+    
+    for (var i = 0; i < candidates.length; i++) {
+        var path = candidates[i];
+        failsafeLog("🔧 DEBUG: Trying tone.wav path: " + path);
+        
+        var file = new File(path);
+        if (file.exists) {
+            failsafeLog("🔧 DEBUG: Found tone.wav, importing...");
+            try {
+                var destinationBin = ensureSlateBuilderBin();
+                var importTarget = destinationBin || app.project.rootItem;
+                app.project.importFiles([path], true, importTarget, false);
+                
+                // Find the imported item
+                var imported = findProjectItemRecursive(app.project.rootItem, function(item) {
+                    return item && item.name && item.name === 'tone.wav';
+                });
+                
+                if (imported) {
+                    try { if (destinationBin && imported.moveBin) { imported.moveBin(destinationBin); } } catch (_) {}
+                    failsafeLog("🔧 SUCCESS: tone.wav imported successfully");
+                    return imported;
+                } else {
+                    failsafeLog("🔧 ERROR: tone.wav import failed - item not found");
+                }
+            } catch (importError) {
+                failsafeLog("🔧 ERROR: tone.wav import failed: " + importError.toString());
+            }
+        } else {
+            failsafeLog("🔧 DEBUG: tone.wav not found at: " + path);
+        }
+    }
+    
+    failsafeLog("🔧 ERROR: tone.wav not found in any location");
+    return null;
+}
+
+function simpleInsertBlackVideo(sequence, blackItem, startTicks, durationTicks, trackIndex) {
+    if (!blackItem) {
+        failsafeLog("🔧 ERROR: No black item to insert");
+        return null;
+    }
+    
+    try {
+        failsafeLog("🔧 DEBUG: Inserting black video at " + ticksToTime(startTicks) + " for " + (durationTicks / 254016000000) + " seconds");
+        
+        var track = sequence.videoTracks[trackIndex];
+        if (!track) {
+            failsafeLog("🔧 ERROR: Video track " + trackIndex + " not found");
+            return null;
+        }
+        
+        var startSeconds = startTicks / ticksPerSecond();
+        var clip = track.insertClip(blackItem, startSeconds);
+        if (clip) {
+            // Set duration
+            if (clip.end && typeof clip.end === 'object' && typeof clip.end.ticks !== 'undefined') {
+                clip.end.ticks = startTicks + durationTicks;
+            }
+            failsafeLog("🔧 SUCCESS: Black video inserted");
+            return clip;
+        } else {
+            failsafeLog("🔧 ERROR: Failed to insert black video");
+            return null;
+        }
+    } catch (error) {
+        failsafeLog("🔧 ERROR: simpleInsertBlackVideo failed: " + error.toString());
+        return null;
+    }
+}
+
+function simpleInsertTone(sequence, toneItem, startTicks, durationTicks, trackIndex) {
+    if (!toneItem) {
+        failsafeLog("🔧 ERROR: No tone item to insert");
+        return null;
+    }
+    
+    try {
+        failsafeLog("🔧 DEBUG: Inserting tone audio at " + ticksToTime(startTicks) + " for " + (durationTicks / 254016000000) + " seconds");
+        
+        var track = sequence.audioTracks[trackIndex];
+        if (!track) {
+            failsafeLog("🔧 ERROR: Audio track " + trackIndex + " not found");
+            return null;
+        }
+        
+        var startSeconds = startTicks / ticksPerSecond();
+        var clip = track.insertClip(toneItem, startSeconds);
+        if (clip) {
+            // Set duration
+            if (clip.end && typeof clip.end === 'object' && typeof clip.end.ticks !== 'undefined') {
+                clip.end.ticks = startTicks + durationTicks;
+            }
+            failsafeLog("🔧 SUCCESS: Tone audio inserted");
+            return clip;
+        } else {
+            failsafeLog("🔧 ERROR: Failed to insert tone audio");
+            return null;
+        }
+    } catch (error) {
+        failsafeLog("🔧 ERROR: simpleInsertTone failed: " + error.toString());
+        return null;
+    }
+}

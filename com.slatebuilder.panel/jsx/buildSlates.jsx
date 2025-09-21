@@ -3,6 +3,7 @@
 #include "./parts/02_sequence.jsxinc"
 #include "./parts/01_timecode.jsxinc"
 #include "./parts/10_media.jsxinc"
+#include "./parts/13_simple_imports.jsxinc"
 #include "./parts/20_mogrt.jsxinc"
 #include "./parts/30_graphics.jsxinc"
 #include "./parts/40_slates.jsxinc"

@@ -338,15 +338,27 @@ buildSlatesInTimeline = function(dataString) {
 
     var response;
     try {
+        failsafeLog("🔧 DEBUG: Starting main try block");
         $.writeln("SlateBuilder::buildSlatesInTimeline v2025-09-19A (Fixed Black Duration)");
         
-        // Clear black video cache to ensure we use updated logic with correct duration
-        clearBlackVideoCache();
-        
+        failsafeLog("🔧 DEBUG: About to check active sequence");
         // First check if we have a project open and an active sequence
         var activeSequence = getActiveSequenceOrThrow();
-
+        failsafeLog("🔧 DEBUG: Active sequence OK");
+        
+        failsafeLog("🔧 DEBUG: About to parse data");
         var data = JSON.parse(dataString);
+        failsafeLog("🔧 DEBUG: Data parsed successfully");
+        
+        // Import assets with simple direct paths instead of complex creation
+        failsafeLog("🔧 DEBUG: About to import BLACK.png");
+        var blackItem = simpleImportBlackPng();
+        failsafeLog("🔧 DEBUG: BLACK.png import result: " + (blackItem ? "SUCCESS" : "FAILED"));
+        
+        failsafeLog("🔧 DEBUG: About to import tone.wav");
+        var toneItem = simpleImportToneWav();
+        failsafeLog("🔧 DEBUG: tone.wav import result: " + (toneItem ? "SUCCESS" : "FAILED"));
+
         var parsedData = data.parsedData;
         var providedMogrtPath = data.mogrtPath || null;
         
@@ -542,13 +554,19 @@ buildSlatesInTimeline = function(dataString) {
                 updateMOGRTProperties(slateClip, data, slateItems[slateIndex]);
                 $.writeln("Finished updating MOGRT properties for slate " + (slateIndex + 1));
 
-                // Insert 1-frame tone at slate start
-                insertToneFrame(sequence, toneTrackIndex, slateStartTicks, frameDurationTicks, "TONE START - " + ticksToTime(slateStartTicks));
-                // Put black video on the same track as MOGRTs (track 0)
-                var blackVideoTrack = videoTrackOffset;
-                $.writeln('About to call insertBlackVideo for slate ' + (slateIndex + 1) + ': blackStartTicks=' + blackStartTicks + ', blackDurationTicks=' + blackDurationTicks);
-                insertBlackVideo(sequence, blackStartTicks, blackDurationTicks, slateIndex, slateStartTicks + slateDurationTicks, blackVideoTrack, frameDurationTicks);
-                insertToneFrame(sequence, toneTrackIndex, slateStartTicks + slateDurationTicks - frameDurationTicks, frameDurationTicks, "TONE END - " + ticksToTime(slateStartTicks + slateDurationTicks));
+                // Insert tone and black using simple functions (import once at beginning, use here)
+                if (toneItem) {
+                    // Insert 1-frame tone at slate start
+                    simpleInsertTone(sequence, toneItem, slateStartTicks, frameDurationTicks, toneTrackIndex);
+                    // Insert 1-frame tone at slate end  
+                    simpleInsertTone(sequence, toneItem, slateStartTicks + slateDurationTicks - frameDurationTicks, frameDurationTicks, toneTrackIndex);
+                }
+                
+                if (blackItem) {
+                    // Put black video on the same track as MOGRTs (track 0)
+                    var blackVideoTrack = videoTrackOffset;
+                    simpleInsertBlackVideo(sequence, blackItem, blackStartTicks, blackDurationTicks, blackVideoTrack);
+                }
 
                 var markerName = "PICTURE START - " + ticksToTime(pictureStartTicks);
                 createMarker(sequence, pictureStartTicks, markerName, true);
