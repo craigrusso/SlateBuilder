@@ -10,9 +10,11 @@
     "build:cep": "bash ./build_cep.sh",
     "lint": "eslint uxp/src/**/*.ts uxp/src/**/*.tsx --fix",
     "lint:check": "eslint uxp/src/**/*.ts uxp/src/**/*.tsx",
+    "lint:lines": "node tools/check-lines.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "line-count": "find . -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' | grep -E '(uxp/|cep-fallback/)' | xargs wc -l | awk '$1 > 300 {print \"ERROR: \" $2 \" exceeds 300 lines (\" $1 \")\"; exit 1}'",
+    "precommit": "npm run lint:lines && npm run lint:check && npm run test && npm run build:cep",
     "validate": "npm run lint:check && npm run line-count && npm test"
   },
   "keywords": [

@@ -34,7 +34,6 @@
     }
   },
   "requiredPermissions": {
-    "localFileSystem": "fullAccess",
     "allowCodeGenerationFromStrings": true
   }
 }

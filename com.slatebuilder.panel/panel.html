@@ -153,10 +153,6 @@
             flex: 1;
         }
 
-        .diagnostics-highlight {
-            box-shadow: 0 0 0 2px #00a8ff inset;
-            transition: box-shadow 0.3s ease;
-        }
         
         button {
             background: linear-gradient(135deg, #00a8ff 0%, #0078d4 100%);
@@ -405,11 +401,11 @@
 
 Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
                     <div class="controls">
-                        <button id="importBtn">Import CSV</button>
-                        <button id="buildBtn" disabled>Build Slates</button>
-                        <button id="diagToggleTopBtn" class="small-btn" style="min-width:auto; padding:8px 10px; background:#555;">Diagnostics</button>
+                        <button id="importBtn" class="topcoat-button--large">Import CSV</button>
+                        <button id="buildBtn" class="topcoat-button--large--cta">Build Slates</button>
                     </div>
-                    <div id="messageArea"></div>
+                    <div id="messageArea" style="display: none;"></div>
+                    
                 </div>
             </div>
 
@@ -445,30 +441,6 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
         </div>
     </div>
 
-    <!-- Diagnostics Section -->
-    <div class="controls-column" id="diagnosticsSection" style="border-top: 1px solid #333;">
-        <div class="section">
-            <div class="section-header">Diagnostics</div>
-            <div class="section-content">
-                <div class="controls" style="gap:8px; flex-wrap: wrap;">
-                    <button id="diagSelfTestBtn" class="small-btn">Self Test</button>
-                    <button id="diagLoadJSXBtn" class="small-btn">Load JSX (robust)</button>
-                    <button id="diagInjectBtn" class="small-btn">Inject JSX Fallback</button>
-                    <button id="diagFuncsBtn" class="small-btn">Check Functions</button>
-                    <button id="diagPathsBtn" class="small-btn">Show Paths</button>
-                    <button id="diagProbesBtn" class="small-btn">Engine Probes</button>
-                    <button id="diagHostBtn" class="small-btn">Host Info</button>
-                    <button id="diagLogPathBtn" class="small-btn">Show CEP Log Path</button>
-                    <button id="diagOpenLogBtn" class="small-btn">Open CEP Log</button>
-                    <button id="diagReadLogBtn" class="small-btn">Read CEP Log</button>
-                    <button id="diagCopyBtn" class="small-btn">Copy Diagnostics</button>
-                    <button id="diagClearBtn" class="small-btn" style="background:#555;">Clear Log</button>
-                    <button id="diagBackTopBtn" class="small-btn" style="background:#444;">Back to Top</button>
-                </div>
-                <pre id="diagLog" style="margin-top:10px; background:#0a0a0a; border:1px solid #333; border-radius:6px; padding:10px; height:160px; overflow:auto; color:#cfcfcf;"></pre>
-            </div>
-        </div>
-    </div>
 
     <!-- Fix CEP module loading conflicts (nodejs enabled causes issues) -->
     <script>if (typeof module === 'object') {window.module = module; module = undefined;}</script>
@@ -477,7 +449,7 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
     <!-- Extension scripts -->
     <script src="lib/CSInterface.js"></script>
     <script src="js/JSXBridge.js"></script>
-    <script src="panel.js"></script>
+    <script src="panel-bundled.js"></script>
     
     <!-- Restore modules after loading -->
     <script>if (window.module) module = window.module;</script>

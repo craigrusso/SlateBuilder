@@ -1,0 +1,229 @@
+// ===== TIMECODE HELPERS =====
+// Timecode conversion and calculation functions
+
+function sanitizeTimecodeString(timecode) {
+    if (!timecode) {
+        return "00:00:00:00";
+    }
+    var sanitized = String(timecode);
+    if (sanitized.indexOf(';') !== -1) {
+        sanitized = sanitized.replace(/;/g, ':');
+    }
+    return sanitized;
+}
+
+function parseTimecodeToTicks(sequence, timecode) {
+    var seq = getSequenceFromContext(sequence);
+    var offsetTicks = rawTimecodeStringToTicks(timecode, seq);
+    var zeroPoint = getSequenceZeroPointTicks(seq);
+    var baselineTicks = offsetTicks - zeroPoint;
+    if (baselineTicks < 0) {
+        baselineTicks = 0;
+    }
+    return baselineTicks;
+}
+
+function detectSequenceFrameRate(sequence) {
+    var seq = getSequenceFromContext(sequence);
+    var fallbackRate = 30;
+    if (!seq) {
+        return fallbackRate;
+    }
+
+    try {
+        var tb = Number(seq.timebase);
+        var ticksPerSec = ticksPerSecond();
+        if (!isNaN(tb) && tb > 0) {
+            if (!isNaN(ticksPerSec) && ticksPerSec > 0) {
+                var derived = ticksPerSec / tb;
+                if (derived > 0.01 && derived < 1000) {
+                    return derived;
+                }
+            }
+            if (tb > 0 && tb < 1000) {
+                return tb;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (typeof settings.videoFrameRate === 'number' && settings.videoFrameRate > 0) {
+                    return settings.videoFrameRate;
+                }
+                if (typeof settings.videoFrameRate === 'string') {
+                    var parsedRate = Number(settings.videoFrameRate);
+                    if (!isNaN(parsedRate) && parsedRate > 0) {
+                        return parsedRate;
+                    }
+                }
+                if (typeof settings.frameRate === 'number' && settings.frameRate > 0) {
+                    return settings.frameRate;
+                }
+            }
+        }
+    } catch (_) {}
+
+    return fallbackRate;
+}
+
+function detectDropFrame(sequence, originalTimecode) {
+    if (originalTimecode && originalTimecode.indexOf(';') !== -1) {
+        return true;
+    }
+
+    var seq = getSequenceFromContext(sequence);
+    if (!seq) {
+        return false;
+    }
+
+    try {
+        if (typeof seq.videoDisplayFormat !== 'undefined') {
+            var format = seq.videoDisplayFormat;
+            if (stringIndicatesDropFrame(format)) {
+                return true;
+            }
+            if (typeof format === 'number') {
+                if (format === 101 || format === 102 || format === 106 || format === 123) {
+                    return true;
+                }
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.displayFormat && stringIndicatesDropFrame(seq.displayFormat)) {
+            return true;
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                if (stringIndicatesDropFrame(settings.videoDisplayFormat) ||
+                    stringIndicatesDropFrame(settings.timeDisplay) ||
+                    stringIndicatesDropFrame(settings.dropFrame)) {
+                    return true;
+                }
+                if (typeof settings.dropFrame === 'boolean') {
+                    return settings.dropFrame;
+                }
+            }
+        }
+    } catch (_) {}
+
+    return false;
+}
+
+function framesFromTimecodeComponents(hours, minutes, seconds, frames, frameRate, dropFrame) {
+    var frameRateCount = getFpsFrameCount(frameRate);
+    var totalFrames = (hours * 3600 * frameRateCount) + (minutes * 60 * frameRateCount) + (seconds * frameRateCount) + frames;
+
+    if (dropFrame && (Math.abs(frameRate - 29.97) < 0.02 || Math.abs(frameRate - 59.94) < 0.02)) {
+        var dropFramesPerMinute = (Math.abs(frameRate - 29.97) < 0.02) ? 2 : 4;
+        var minutesElapsed = hours * 60 + minutes;
+        var droppedFrames = dropFramesPerMinute * (minutesElapsed - Math.floor(minutesElapsed / 10));
+        totalFrames -= droppedFrames;
+    }
+
+    return totalFrames;
+}
+
+function componentsFromFrames(totalFrames, frameRate, dropFrame) {
+    var frameRateCount = getFpsFrameCount(frameRate);
+    var workingFrames = totalFrames;
+
+    if (dropFrame && (Math.abs(frameRate - 29.97) < 0.02 || Math.abs(frameRate - 59.94) < 0.02)) {
+        var dropFramesPerMinute = (Math.abs(frameRate - 29.97) < 0.02) ? 2 : 4;
+        var framesPerMinute = (frameRateCount * 60) - dropFramesPerMinute;
+        var framesPerTenMinutes = (frameRateCount * 600) - (dropFramesPerMinute * 9);
+
+        var tenMinuteBlocks = Math.floor(workingFrames / framesPerTenMinutes);
+        var remainingFrames = workingFrames % framesPerTenMinutes;
+
+        workingFrames = tenMinuteBlocks * frameRateCount * 600;
+
+        if (remainingFrames >= framesPerMinute) {
+            var additionalMinutes = Math.floor((remainingFrames + dropFramesPerMinute) / (frameRateCount * 60));
+            var frameInMinute = (remainingFrames + dropFramesPerMinute) % (frameRateCount * 60);
+            workingFrames += additionalMinutes * frameRateCount * 60;
+            if (additionalMinutes > 0 && frameInMinute < dropFramesPerMinute) {
+                workingFrames += dropFramesPerMinute;
+            } else {
+                workingFrames += frameInMinute;
+            }
+        } else {
+            workingFrames += remainingFrames;
+        }
+    }
+
+    var hours = Math.floor(workingFrames / (frameRateCount * 3600));
+    var minutes = Math.floor((workingFrames % (frameRateCount * 3600)) / (frameRateCount * 60));
+    var seconds = Math.floor((workingFrames % (frameRateCount * 60)) / frameRateCount);
+    var frames = workingFrames % frameRateCount;
+
+    return {
+        hours: hours,
+        minutes: minutes,
+        seconds: seconds,
+        frames: frames
+    };
+}
+
+function rawTimecodeStringToTicks(timecode, sequence) {
+    var sanitized = sanitizeTimecodeString(timecode);
+    var parts = sanitized.split(':');
+    if (parts.length !== 4) {
+        throw new Error("Invalid timecode format: " + timecode);
+    }
+
+    var hours = parseInt(parts[0], 10);
+    var minutes = parseInt(parts[1], 10);
+    var seconds = parseInt(parts[2], 10);
+    var frames = parseInt(parts[3], 10);
+
+    if (isNaN(hours) || isNaN(minutes) || isNaN(seconds) || isNaN(frames)) {
+        throw new Error("Timecode contains non-numeric values: " + timecode);
+    }
+
+    var frameRate = detectSequenceFrameRate(sequence);
+    var dropFrame = detectDropFrame(sequence, timecode);
+    var totalFrames = framesFromTimecodeComponents(hours, minutes, seconds, frames, frameRate, dropFrame);
+    var ticksPerFrame = ticksPerSecond() / frameRate;
+    if (ticksPerFrame <= 0) {
+        ticksPerFrame = ticksPerSecond() / 30;
+    }
+    return Math.round(totalFrames * ticksPerFrame);
+}
+
+if (typeof ticksToTime !== 'function') {
+    function ticksToTime(ticks) {
+        var sequence = getSequenceFromContext();
+        var zeroPointTicks = getSequenceZeroPointTicks(sequence);
+        var frameRate = detectSequenceFrameRate(sequence);
+        var dropFrame = detectDropFrame(sequence, null);
+
+        var numericTicks = Number(ticks);
+        if (isNaN(numericTicks)) {
+            numericTicks = 0;
+        }
+
+        var displayTicks = numericTicks + zeroPointTicks;
+        var ticksPerFrame = ticksPerSecond() / frameRate;
+        if (ticksPerFrame <= 0) {
+            ticksPerFrame = ticksPerSecond() / 30;
+        }
+
+        var totalFrames = Math.round(displayTicks / ticksPerFrame);
+        if (totalFrames < 0) {
+            totalFrames = 0;
+        }
+
+        var components = componentsFromFrames(totalFrames, frameRate, dropFrame);
+        return padZero(components.hours) + ':' + padZero(components.minutes) + ':' +
+               padZero(components.seconds) + ':' + padZero(components.frames);
+    }
+}

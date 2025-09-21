@@ -1,0 +1,430 @@
+// ===== MOGRT HELPERS =====
+// Motion Graphics Template handling functions
+
+function resolveMogrtPath(preferredPath) {
+    if (preferredPath && fileExistsAtPath(preferredPath)) {
+        cachedMogrtPath = preferredPath;
+        return preferredPath;
+    }
+
+    if (cachedMogrtPath && fileExistsAtPath(cachedMogrtPath)) {
+        return cachedMogrtPath;
+    }
+
+    var discovered = discoverMogrtPathOnDisk();
+    if (discovered) {
+        cachedMogrtPath = discovered;
+        return discovered;
+    }
+
+    return null;
+}
+
+
+function discoverMogrtPathOnDisk() {
+    var candidates = [];
+
+    try {
+        var extPath = getExtensionPath();
+        if (extPath) {
+            candidates.push(extPath + "/AE_SLATES/BLANK_SLATE.mogrt");
+            candidates.push(extPath + "/mogrt/BLANK_SLATE.mogrt");
+            candidates.push(extPath + "/assets/BLANK_SLATE.mogrt");
+            candidates.push(extPath + "/../AE_SLATES/BLANK_SLATE.mogrt");
+            candidates.push(extPath + "/../../AE_SLATES/BLANK_SLATE.mogrt");
+        }
+    } catch (extensionError) {
+        $.writeln("Error while gathering extension paths: " + extensionError.toString());
+    }
+
+    var userLibraries = collectStandardMogrtCandidates();
+    for (var i = 0; i < userLibraries.length; i++) {
+        candidates.push(userLibraries[i]);
+    }
+
+    try {
+        var userFolder = Folder.myDocuments ? Folder.myDocuments.parent : null;
+        if (userFolder && userFolder.fullName) {
+            candidates.push(userFolder.fullName + "/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLANK_SLATE.mogrt");
+        }
+    } catch (fallbackError) {
+        $.writeln("Fallback path resolution error: " + fallbackError.toString());
+    }
+
+        for (var j = 0; j < candidates.length; j++) {
+            var candidate = candidates[j];
+            if (fileExistsAtPath(candidate)) {
+                try {
+                    var foundFile = new File(candidate);
+                return foundFile.fsName;
+            } catch (normalizeError) {
+                $.writeln("Failed to normalise candidate path: " + normalizeError.toString());
+                return candidate;
+            }
+        }
+    }
+
+    return null;
+}
+
+function collectStandardMogrtCandidates() {
+    var paths = [];
+    try {
+        var userData = Folder.userData;
+        if (userData && userData.fullName) {
+            paths.push(userData.fullName + "/Adobe/Common/Motion Graphics Templates/BLANK_SLATE.mogrt");
+        }
+    } catch (userDataError) {
+        $.writeln("userData lookup failed: " + userDataError.toString());
+    }
+
+    try {
+        var documents = Folder.myDocuments;
+        if (documents && documents.fullName) {
+            paths.push(documents.fullName + "/Adobe/Essential Graphics/BLANK_SLATE.mogrt");
+            paths.push(documents.fullName + "/Motion Graphics Templates/Local/BLANK_SLATE.mogrt");
+        }
+    } catch (docsError) {
+        $.writeln("documents lookup failed: " + docsError.toString());
+    }
+
+    return paths;
+}
+
+function testMogrtImport() {
+    var logBuffer = [];
+    var originalWriteln = $.writeln;
+    $.writeln = function(msg) {
+        logBuffer.push(msg);
+        originalWriteln(msg);
+    };
+
+    try {
+        $.writeln("--- Starting MOGRT Path Resolution Test ---");
+        var mogrtPath = resolveMogrtPath(null);
+        if (mogrtPath && fileExistsAtPath(mogrtPath)) {
+            $.writeln("✅ SUCCESS: Resolved MOGRT path: " + mogrtPath);
+        } else {
+            $.writeln("❌ FAILURE: Could not resolve MOGRT path. Last path tried: " + mogrtPath);
+        }
+    } catch (e) {
+        $.writeln("❌ CRITICAL ERROR in testMogrtImport: " + e.toString());
+    } finally {
+        $.writeln = originalWriteln;
+        var logPath = persistDebugLog('mogrt-test-log', logBuffer);
+        if (!logPath) {
+            failsafeLog("Failed to write mogrt-test-log.txt");
+        }
+        logBuffer.push("Log file saved to: " + logPath);
+    }
+    return logBuffer.join('\\n');
+}
+
+function getMogrtParam(properties, name) {
+    if (!properties || !name) {
+        return null;
+    }
+    try {
+        if (properties.getParamForDisplayName) {
+            var param = properties.getParamForDisplayName(name);
+            if (param) {
+                return param;
+            }
+        }
+    } catch (error) {
+        
+    }
+    try {
+        if (typeof properties.getItemAt === 'function') {
+            for (var i = 0; i < properties.numItems; i++) {
+                var item = properties.getItemAt(i);
+                if (item && item.displayName === name) {
+                    return item;
+                }
+            }
+        }
+    } catch (error) {
+        
+    }
+    try {
+        for (var j = 0; j < properties.numItems; j++) {
+            var prop = properties[j];
+            if (prop && prop.displayName === name) {
+                return prop;
+            }
+        }
+    } catch (error) {
+        
+    }
+    return null;
+}
+
+function trySetParamValue(param, value) {
+    if (!param) {
+        return false;
+    }
+    try {
+        if (param.canSetValue && !param.canSetValue()) {
+            return false;
+        }
+    } catch (e) {
+        
+    }
+
+    try {
+        if (param.setValue) {
+            // Some params require the second argument to indicate UI refresh
+            var result = param.setValue(value, true);
+            if (result !== false) {
+                return true;
+            }
+        }
+    } catch (primary) {
+        try {
+            if (param.setValue) {
+                param.setValue(value);
+                return true;
+            }
+        } catch (fallback) {
+            $.writeln('trySetParamValue fallback failed: ' + fallback.toString());
+        }
+    }
+    return false;
+}
+
+function trySetMediaParam(param, file) {
+    if (!param || !file) {
+        return false;
+    }
+    try {
+        if (param.canSetValue && !param.canSetValue()) {
+            return false;
+        }
+    } catch (e) {
+        
+    }
+
+    try {
+        if (param.setMediaValue) {
+            param.setMediaValue(file, true);
+            return true;
+        }
+    } catch (primary) {
+        try {
+            if (param.setMediaValue) {
+                param.setMediaValue(file);
+                return true;
+            }
+        } catch (fallback) {
+            $.writeln('trySetMediaParam fallback failed: ' + fallback.toString());
+        }
+    }
+    return false;
+}
+
+function findMogrtParamByNames(properties, names) {
+    if (!properties || !names || names.length === 0) {
+        return null;
+    }
+    for (var i = 0; i < names.length; i++) {
+        var param = getMogrtParam(properties, names[i]);
+        if (param) {
+            return param;
+        }
+    }
+    return null;
+}
+
+function applyTextUpdates(properties, mappings) {
+    var successCount = 0;
+    var totalAttempts = 0;
+    
+    for (var key in mappings) {
+        if (mappings.hasOwnProperty(key)) {
+            var value = mappings[key];
+            if (typeof value === 'string') {
+                totalAttempts++;
+                var paramNames = [key];
+                var param = findMogrtParamByNames(properties, paramNames);
+                if (param) {
+                    var success = trySetParamValue(param, value);
+                    if (success) {
+                        successCount++;
+                        $.writeln('✅ Set "' + key + '" = "' + value + '"');
+                    } else {
+                        $.writeln('❌ Failed to set "' + key + '" = "' + value + '"');
+                    }
+                } else {
+                    $.writeln('❌ Parameter "' + key + '" not found');
+                }
+            }
+        }
+    }
+    
+    $.writeln('Applied ' + successCount + '/' + totalAttempts + ' text updates');
+    return successCount;
+}
+
+function diagnoseMOGRTClip(clip) {
+    try {
+        $.writeln("=== MOGRT CLIP DIAGNOSIS ===");
+        $.writeln("Clip name: " + clip.name);
+        $.writeln("Clip type: " + (typeof clip.mediaType !== 'undefined' ? clip.mediaType : 'unknown'));
+        
+        // Test getMGTComponent method (Premiere Pro 2025 API)
+        if (clip.getMGTComponent) {
+            $.writeln("✅ getMGTComponent method available (Premiere Pro 2025 API)");
+            var mgtComponent = clip.getMGTComponent();
+            if (mgtComponent) {
+                $.writeln("✅ Successfully got MGT component");
+                var properties = mgtComponent.properties;
+                if (properties) {
+                    $.writeln("MGT component has " + properties.numItems + " properties:");
+                    for (var i = 0; i < properties.numItems; i++) {
+                        var prop = properties[i];
+                        try {
+                            $.writeln("  Property " + i + ": '" + prop.displayName + "' = '" + prop.getValue() + "'");
+                        } catch (e) {
+                            $.writeln("  Property " + i + ": '" + prop.displayName + "' = [getValue error: " + e + "]");
+                        }
+                    }
+                    
+                    // Test getParamForDisplayName if available
+                    if (properties.getParamForDisplayName) {
+                        $.writeln("✅ getParamForDisplayName method available");
+                        var testNames = ["Project Name", "EVS Name", "Slate Title", "Description", "Date"];
+                        for (var j = 0; j < testNames.length; j++) {
+                            var testParam = properties.getParamForDisplayName(testNames[j]);
+                            if (testParam) {
+                                $.writeln("  Found parameter: " + testNames[j]);
+                            }
+                        }
+                    } else {
+                        $.writeln("❌ getParamForDisplayName method not available");
+                    }
+                } else {
+                    $.writeln("❌ MGT component has no properties");
+                }
+            } else {
+                $.writeln("❌ getMGTComponent returned null - this may not be a valid MOGRT");
+            }
+        } else {
+            $.writeln("❌ getMGTComponent method not available on this clip");
+        }
+        
+        $.writeln("--- Legacy Component Analysis ---");
+        if (clip.projectItem) {
+            $.writeln("ProjectItem name: " + clip.projectItem.name);
+            $.writeln("ProjectItem type: " + (typeof clip.projectItem.type !== 'undefined' ? clip.projectItem.type : 'undefined'));
+        }
+        
+        if (clip.components) {
+            $.writeln("Clip has " + clip.components.numItems + " legacy components:");
+            for (var i = 0; i < clip.components.numItems; i++) {
+                var comp = clip.components[i];
+                $.writeln("  Component " + i + ":");
+                $.writeln("    matchName: " + comp.matchName);
+                $.writeln("    displayName: " + (comp.displayName || 'none'));
+                
+                if (comp.properties) {
+                    $.writeln("    Has " + comp.properties.numItems + " properties:");
+                    for (var j = 0; j < comp.properties.numItems; j++) {
+                        var prop = comp.properties[j];
+                        $.writeln("      Property " + j + ":");
+                        $.writeln("        displayName: " + (prop.displayName || 'none'));
+                        $.writeln("        matchName: " + (prop.matchName || 'none'));
+                        try {
+                            $.writeln("        value: " + prop.getValue());
+                        } catch (e) {
+                            $.writeln("        value: [access error: " + e + "]");
+                        }
+                    }
+                } else {
+                    $.writeln("    No properties");
+                }
+            }
+        } else {
+            $.writeln("Clip has no legacy components");
+        }
+        
+        $.writeln("=== END DIAGNOSIS ===");
+        
+    } catch (error) {
+        $.writeln("Error in diagnoseMOGRTClip: " + error.toString());
+    }
+}
+
+function updateMOGRTProperties(clip, data, slateItem) {
+    failsafeLog('--- updateMOGRTProperties started for clip: ' + clip.name + ' ---');
+    try {
+        $.writeln("Updating MOGRT properties for clip: " + clip.name);
+        
+        var dateText = normalizeDateString(slateItem.date || data.parsedData.date || todayMDY());
+        var slateTitle = slateItem.title || "";
+        var projectName = slateItem.project || data.parsedData.project || "";
+        var projectText = slateTitle || projectName;
+        var evsName = slateItem.evs || data.parsedData.evs || "";
+        var musicCut = slateItem.music || data.parsedData.music || "";
+        var trtValue = slateItem.trt || data.parsedData.trt || "";
+        
+        failsafeLog('Data to set - Title: ' + slateTitle + ', Project: ' + projectName + ', EVS: ' + evsName + ', Music: ' + musicCut + ', TRT: ' + trtValue + ', Date: ' + dateText);
+        $.writeln("Data to set - Title: " + slateTitle + ", Project: " + projectName + ", EVS: " + evsName + ", Music: " + musicCut + ", TRT: " + trtValue + ", Date: " + dateText);
+        
+        // Use the correct Premiere Pro 2025 API: getMGTComponent()
+        if (clip.getMGTComponent) {
+            $.writeln("Using getMGTComponent() method (Premiere Pro 2025 API)");
+            
+            var mgtComponent = clip.getMGTComponent();
+            if (mgtComponent) {
+                $.writeln("Successfully got MGT component");
+                
+                var properties = mgtComponent.properties;
+                if (properties && properties.numItems > 0) {
+                    $.writeln("MGT component has " + properties.numItems + " properties");
+                    
+                    var mappings = {
+                        "DATE": dateText,
+                        "PROJECT NAME": projectText,
+                        "EVS NAME": evsName,
+                        "MUSIC CUT": musicCut,
+                        "TRT VALUE": trtValue,
+                        "TRT": trtValue // common fallback name
+                    };
+                    
+                    applyTextUpdates(properties, mappings);
+                    
+                } else {
+                    $.writeln("MGT component has no properties - MOGRT may not have exposed parameters");
+                }
+            } else {
+                $.writeln("getMGTComponent() returned null - this may not be a valid MOGRT");
+            }
+        } else {
+            $.writeln("getMGTComponent method not available on this clip - falling back to legacy method");
+            
+            // Fallback to old method for compatibility
+            if (clip.components && clip.components.numItems > 0) {
+                $.writeln("Trying legacy component access...");
+                for (var i = 0; i < clip.components.numItems; i++) {
+                    var component = clip.components[i];
+                    $.writeln("Component " + i + " matchName: " + component.matchName);
+                    
+                    if (component.matchName === "AE.ADBE Motion Graphics Template" || 
+                        component.matchName.indexOf("Motion Graphics") !== -1) {
+                        
+                        $.writeln("Found legacy MOGRT component");
+                        var properties = component.properties;
+                        if (properties && properties.numItems > 0) {
+                            $.writeln("Legacy MOGRT has " + properties.numItems + " properties");
+                            // Legacy property setting code would go here if needed
+                        }
+                    }
+                }
+            }
+        }
+        
+    } catch (error) {
+        failsafeLog('CRITICAL ERROR in updateMOGRTProperties: ' + error.toString());
+        $.writeln("Error in updateMOGRTProperties: " + error.toString());
+    }
+}

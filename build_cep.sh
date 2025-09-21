@@ -18,10 +18,22 @@ mkdir -p dist/com.slatebuilder.panel/mogrt
 echo "📋 Copying main files..."
 cp com.slatebuilder.panel/panel.html dist/com.slatebuilder.panel/
 cp com.slatebuilder.panel/panel.js dist/com.slatebuilder.panel/
+cp com.slatebuilder.panel/panel-bundled.js dist/com.slatebuilder.panel/
+cp com.slatebuilder.panel/panel-standalone.js dist/com.slatebuilder.panel/
 
 # Copy JSX files
 echo "📋 Copying JSX files..."
 cp com.slatebuilder.panel/jsx/*.jsx dist/com.slatebuilder.panel/jsx/
+
+# Copy JSX include files
+echo "📋 Copying JSX include files..."
+if [ -d "com.slatebuilder.panel/jsx/parts" ]; then
+    mkdir -p dist/com.slatebuilder.panel/jsx/parts
+    cp com.slatebuilder.panel/jsx/parts/*.jsxinc dist/com.slatebuilder.panel/jsx/parts/
+    echo "✅ JSX include files copied"
+else
+    echo "⚠️ JSX parts directory not found"
+fi
 
 # Copy JS files  
 echo "📋 Copying JS files..."

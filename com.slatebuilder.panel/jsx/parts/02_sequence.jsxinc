@@ -1,0 +1,382 @@
+// ===== SEQUENCE HELPERS =====
+// Sequence and track management functions
+
+function ensureVideoTrackAvailability(sequence, desiredIndex) {
+    try {
+        if (!sequence || !sequence.videoTracks) {
+            return 0;
+        }
+        var currentCount = sequence.videoTracks.numTracks;
+        if (currentCount === 0) {
+            if (sequence.videoTracks.addTrack) {
+                sequence.videoTracks.addTrack();
+                currentCount = sequence.videoTracks.numTracks;
+            }
+        }
+        while (desiredIndex >= sequence.videoTracks.numTracks) {
+            if (sequence.videoTracks.addTrack) {
+                sequence.videoTracks.addTrack();
+            } else {
+                desiredIndex = sequence.videoTracks.numTracks - 1;
+                break;
+            }
+        }
+        if (desiredIndex < 0) {
+            desiredIndex = 0;
+        }
+        if (desiredIndex >= sequence.videoTracks.numTracks) {
+            desiredIndex = sequence.videoTracks.numTracks - 1;
+        }
+    } catch (videoTrackError) {
+        $.writeln("ensureVideoTrackAvailability error: " + videoTrackError.toString());
+        desiredIndex = 0;
+    }
+    return desiredIndex;
+}
+
+function ensureAudioTrackAvailability(sequence, desiredIndex) {
+    if (desiredIndex === -1) {
+        return -1;
+    }
+    try {
+        if (!sequence || !sequence.audioTracks) {
+            return 0;
+        }
+        if (!sequence.audioTracks.numTracks || sequence.audioTracks.numTracks === 0) {
+            if (sequence.audioTracks.addTrack) {
+                sequence.audioTracks.addTrack();
+            }
+        }
+        while (desiredIndex >= sequence.audioTracks.numTracks) {
+            if (sequence.audioTracks.addTrack) {
+                sequence.audioTracks.addTrack();
+            } else {
+                desiredIndex = sequence.audioTracks.numTracks - 1;
+                break;
+            }
+        }
+        if (desiredIndex < 0) {
+            desiredIndex = 0;
+        }
+        if (desiredIndex >= sequence.audioTracks.numTracks) {
+            desiredIndex = sequence.audioTracks.numTracks - 1;
+        }
+    } catch (audioTrackError) {
+        $.writeln("ensureAudioTrackAvailability error: " + audioTrackError.toString());
+        desiredIndex = 0;
+    }
+    if (desiredIndex < 0) {
+        desiredIndex = 0;
+    }
+    return desiredIndex;
+}
+
+function getSequenceZeroPointTicks(sequence) {
+    var seq = getSequenceFromContext(sequence);
+    if (!seq) {
+        return 0;
+    }
+    
+    // FIRST: Try direct access to sequence.zeroPoint as a string/number
+    try {
+        if (seq.zeroPoint !== null && seq.zeroPoint !== undefined) {
+            var directValue = Number(seq.zeroPoint);
+            if (!isNaN(directValue) && directValue > 0) {
+                // Removed excessive debug logging
+                return directValue;
+            }
+        }
+    } catch (e) {
+        $.writeln('Direct zeroPoint access failed: ' + e.toString());
+    }
+
+    function logCandidate(label, value) {
+        try {
+            var text;
+            if (value === null || typeof value === 'undefined') {
+                text = 'null';
+            } else if (typeof value === 'object') {
+                var summary = [];
+                if (typeof value.ticks !== 'undefined') summary.push('ticks=' + value.ticks);
+                if (typeof value.seconds !== 'undefined') summary.push('seconds=' + value.seconds);
+                if (typeof value.timecode !== 'undefined') summary.push('timecode=' + value.timecode);
+                if (summary.length === 0) {
+                    var valueKeys = [];
+                    for (var k in value) {
+                        if (value.hasOwnProperty(k)) {
+                            valueKeys.push(k);
+                        }
+                    }
+                    summary.push('keys=' + valueKeys.join(','));
+                }
+                text = '{' + summary.join(',') + '}';
+            } else {
+                text = String(value);
+            }
+            $.writeln('ZeroPoint candidate [' + label + '] => ' + text);
+        } catch (_) {}
+    }
+
+    function tryConvertToTicks(value, seqContext) {
+        if (typeof value === 'undefined' || value === null) {
+            return null;
+        }
+        try {
+            if (typeof value === 'number') {
+                if (Math.abs(value) > 1000000) {
+                    return Math.round(value);
+                }
+                return Math.round(value * ticksPerSecond());
+            }
+            if (typeof value === 'string') {
+                var trimmed = value.trim();
+                if (!trimmed) {
+                    return null;
+                }
+                var numericCandidate = Number(trimmed);
+                if (!isNaN(numericCandidate)) {
+                    if (Math.abs(numericCandidate) > 1000000) {
+                        return Math.round(numericCandidate);
+                    }
+                    return Math.round(numericCandidate * ticksPerSecond());
+                }
+                try {
+                    return rawTimecodeStringToTicks(trimmed, seqContext);
+                } catch (_) {}
+            }
+            if (typeof value === 'object') {
+                if (typeof value.ticks !== 'undefined') {
+                    var t = Number(value.ticks);
+                    if (!isNaN(t)) {
+                        return t;
+                    }
+                }
+                if (typeof value.seconds === 'number') {
+                    return Math.round(value.seconds * ticksPerSecond());
+                }
+                if (typeof value.timecode === 'string') {
+                    try {
+                        return rawTimecodeStringToTicks(value.timecode, seqContext);
+                    } catch (_) {}
+                }
+                if (typeof value.hours !== 'undefined' && typeof value.minutes !== 'undefined' && typeof value.seconds !== 'undefined' && typeof value.frames !== 'undefined') {
+                    try {
+                        var framesTotal = framesFromTimecodeComponents(value.hours, value.minutes, value.seconds, value.frames, detectSequenceFrameRate(seqContext), detectDropFrame(seqContext, null));
+                        var tpf = ticksPerSecond() / detectSequenceFrameRate(seqContext);
+                        if (tpf > 0) {
+                            return Math.round(framesTotal * tpf);
+                        }
+                    } catch (_) {}
+                }
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    try {
+        if (seq.zeroPoint) {
+            logCandidate('sequence.zeroPoint', seq.zeroPoint);
+            var zeroPointTicks = tryConvertToTicks(seq.zeroPoint, seq);
+            if (zeroPointTicks !== null) {
+                return zeroPointTicks;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.startTime) {
+            logCandidate('sequence.startTime', seq.startTime);
+            var startTicks = tryConvertToTicks(seq.startTime, seq);
+            if (startTicks !== null) {
+                return startTicks;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.timecodeDisplayStart) {
+            logCandidate('sequence.timecodeDisplayStart', seq.timecodeDisplayStart);
+            var direct = tryConvertToTicks(seq.timecodeDisplayStart, seq);
+            if (direct !== null) {
+                return direct;
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (seq.getSettings) {
+            var settings = seq.getSettings();
+            if (settings) {
+                var displayStartCandidate = settings.videoDisplayStartTime;
+                var zeroPointCandidate = settings.zeroPoint;
+                logCandidate('settings.videoDisplayStartTime', displayStartCandidate);
+                logCandidate('settings.zeroPoint', zeroPointCandidate);
+                var convertedDisplay = tryConvertToTicks(displayStartCandidate, seq);
+                if (convertedDisplay !== null) {
+                    return convertedDisplay;
+                }
+                var convertedZero = tryConvertToTicks(zeroPointCandidate, seq);
+                if (convertedZero !== null) {
+                    return convertedZero;
+                }
+            }
+        }
+    } catch (_) {}
+
+    try {
+        if (typeof app !== 'undefined' && typeof app.enableQE === 'function') {
+            try { app.enableQE(); } catch (_) {}
+        }
+        if (typeof qe !== 'undefined' && qe && qe.project && typeof qe.project.getActiveSequence === 'function') {
+            var qeSeq = qe.project.getActiveSequence();
+            if (qeSeq) {
+                try {
+                    if (typeof qeSeq.timecodeDisplayStart === 'function') {
+                        var qeValueFunc = qeSeq.timecodeDisplayStart();
+                        logCandidate('qe.timecodeDisplayStart()', qeValueFunc);
+                        var qeTicks = tryConvertToTicks(qeValueFunc, seq);
+                        if (qeTicks !== null) {
+                            return qeTicks;
+                        }
+                    }
+                } catch (_) {}
+                try {
+                    if (typeof qeSeq.startTime === 'function') {
+                        var qeStart = qeSeq.startTime();
+                        logCandidate('qe.startTime()', qeStart);
+                        var qeStartTicks = tryConvertToTicks(qeStart, seq);
+                        if (qeStartTicks !== null) {
+                            return qeStartTicks;
+                        }
+                    }
+                } catch (_) {}
+                try {
+                    if (typeof qeSeq.zeroPoint === 'function') {
+                        var qeZero = qeSeq.zeroPoint();
+                        logCandidate('qe.zeroPoint()', qeZero);
+                        var qeZeroTicks = tryConvertToTicks(qeZero, seq);
+                        if (qeZeroTicks !== null) {
+                            return qeZeroTicks;
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+
+    return 0;
+}
+
+function getActiveSequenceTiming() {
+    try {
+        var sequence = getSequenceFromContext();
+        if (!sequence) {
+            return JSON.stringify({ success: false, error: 'No active sequence' });
+        }
+
+        var zeroPointTicks = getSequenceZeroPointTicks(sequence);
+        var frameRate = detectSequenceFrameRate(sequence);
+        var dropFrame = detectDropFrame(sequence, null);
+        var ticksPerSec = ticksPerSecond();
+        var ticksPerFrame = 0;
+        if (frameRate && frameRate > 0) {
+            ticksPerFrame = Math.round(ticksPerSec / frameRate);
+        }
+
+        function padTimeComponent(value, width) {
+            var numeric = Number(value);
+            if (isNaN(numeric) || numeric < 0) {
+                numeric = 0;
+            }
+            var str = String(Math.floor(numeric));
+            while (str.length < width) {
+                str = '0' + str;
+            }
+            return str;
+        }
+
+        var ticksPerFrameExact = (frameRate && frameRate > 0) ? (ticksPerSec / frameRate) : (ticksPerSec / 30);
+        if (ticksPerFrameExact <= 0) {
+            ticksPerFrameExact = ticksPerSec / 30;
+        }
+
+        var totalFrames = Math.round(zeroPointTicks / ticksPerFrameExact);
+        if (totalFrames < 0) {
+            totalFrames = 0;
+        }
+
+        var components = componentsFromFrames(totalFrames, frameRate, dropFrame);
+        var startHours = components.hours;
+        var startMinutes = components.minutes;
+        var startSeconds = components.seconds;
+        var startFrames = components.frames;
+        var startTimecode = padTimeComponent(startHours, 2) + ':' + padTimeComponent(startMinutes, 2) + ':' +
+                             padTimeComponent(startSeconds, 2) + ':' + padTimeComponent(startFrames, 2);
+
+        var displayTimecode = startTimecode;
+        if (dropFrame && startTimecode) {
+            displayTimecode = startTimecode.replace(/:/g, ';');
+        }
+
+        var diagnostics = {};
+        try {
+            diagnostics.sequenceZeroPoint = sequence.zeroPoint && sequence.zeroPoint.ticks ? Number(sequence.zeroPoint.ticks) : null;
+        } catch (_) {}
+        try {
+            diagnostics.sequenceStartTime = sequence.startTime && sequence.startTime.ticks ? Number(sequence.startTime.ticks) : null;
+        } catch (_) {}
+        try {
+            diagnostics.sequenceTimecodeDisplayStart = sequence.timecodeDisplayStart && sequence.timecodeDisplayStart.ticks ? Number(sequence.timecodeDisplayStart.ticks) : null;
+        } catch (_) {}
+        try {
+            var settings = sequence.getSettings ? sequence.getSettings() : null;
+            if (settings && typeof settings.videoDisplayStartTime !== 'undefined') {
+                diagnostics.settingsVideoDisplayStartTime = settings.videoDisplayStartTime;
+            }
+            if (settings && typeof settings.videoFrameRate !== 'undefined') {
+                diagnostics.settingsVideoFrameRate = settings.videoFrameRate;
+            }
+        } catch (_) {}
+
+        return JSON.stringify({
+            success: true,
+            sequenceName: sequence.name || '',
+            frameRate: frameRate,
+            dropFrame: dropFrame,
+            ticksPerSecond: ticksPerSec,
+            ticksPerFrame: ticksPerFrame,
+            zeroPointTicks: zeroPointTicks,
+            sequenceStartTimecode: startTimecode,
+            sequenceStartTimecodeDisplay: displayTimecode,
+            defaultFirstSlateTimecode: displayTimecode || '00;59;50;00',
+            diagnostics: diagnostics
+        });
+    } catch (error) {
+        return JSON.stringify({ success: false, error: error.toString() });
+    }
+}
+
+if (typeof createMarker !== 'function') {
+    function createMarker(sequence, time, name, highlight) {
+        try {
+            if (!sequence || !sequence.markers || !sequence.markers.createMarker) {
+                $.writeln('createMarker fallback: sequence markers API unavailable');
+                return null;
+            }
+            var marker = sequence.markers.createMarker(time);
+            marker.name = name || 'Generated Marker';
+            marker.comments = 'Generated by Slate Builder';
+            if (highlight && marker.setColorByIndex) {
+                try {
+                    marker.setColorByIndex(2);
+                } catch (colorError) {
+                    $.writeln('createMarker fallback: setColorByIndex failed: ' + colorError.toString());
+                }
+            }
+            return marker;
+        } catch (markerError) {
+            $.writeln('createMarker fallback error: ' + markerError.toString());
+            return null;
+        }
+    }
+}

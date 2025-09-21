@@ -1,0 +1,303 @@
+// ===== UTILITY FUNCTIONS =====
+// Basic helper functions and constants
+
+function ticksPerSecond() {
+    return 254016000000;
+}
+
+function getActiveSequenceOrThrow() {
+    if (!app.project || !app.project.activeSequence) {
+        throw new Error("No active sequence available");
+    }
+    return app.project.activeSequence;
+}
+
+function getSequenceFromContext(sequence) {
+    if (sequence) {
+        return sequence;
+    }
+    try {
+        if (app && app.project && app.project.activeSequence) {
+            return app.project.activeSequence;
+        }
+    } catch (_) {}
+    return null;
+}
+
+function clearBlackVideoCache() {
+    cachedBlackVideoItem = null;
+    blackVideoMissingLogged = false;
+    blackImportAttempted = false; // Reset import attempt flag
+    $.writeln('Black video cache cleared - will regenerate with correct duration');
+}
+
+function clearToneAudioCache() {
+    cachedBarsAndToneItem = null;
+    barsAndToneMissingLogged = false;
+    $.writeln('Tone audio cache cleared - will regenerate');
+}
+
+function setClipMetadata(clip, key, value) {
+    try {
+        if (clip && clip.setMetadataValue && typeof clip.setMetadataValue === 'function') {
+            clip.setMetadataValue(key, value);
+            return true;
+        }
+    } catch (e) {
+        $.writeln('setClipMetadata error: ' + e.toString());
+    }
+    return false;
+}
+
+function stringIndicatesDropFrame(value) {
+    if (!value || typeof value !== 'string') return false;
+    var str = String(value).toLowerCase();
+    return str.indexOf('drop') >= 0 || str.indexOf('df') >= 0 || 
+           str.indexOf(';') >= 0 || str.indexOf('29.97') >= 0 || 
+           str.indexOf('59.94') >= 0;
+}
+
+function getFpsFrameCount(frameRate) {
+    if (frameRate <= 0) return 30;
+    if (frameRate < 20) return Math.round(frameRate);
+    if (frameRate >= 23 && frameRate <= 24.1) return 24;
+    if (frameRate >= 24.9 && frameRate <= 25.1) return 25;
+    if (frameRate >= 29.96 && frameRate <= 29.98) return 30;  // 29.97
+    if (frameRate >= 29.98 && frameRate <= 30.1) return 30;   // 30
+    if (frameRate >= 49.9 && frameRate <= 50.1) return 50;
+    if (frameRate >= 59.93 && frameRate <= 59.95) return 60;  // 59.94
+    if (frameRate >= 59.99 && frameRate <= 60.1) return 60;   // 60
+    return Math.round(frameRate);
+}
+
+function ensurePositiveNumber(value, fallback) {
+    var num = Number(value);
+    if (isNaN(num) || num <= 0) {
+        return fallback;
+    }
+    return num;
+}
+
+function padZero(num) {
+    return (num < 10 ? '0' : '') + num;
+}
+
+function fileExistsAtPath(path) {
+    if (!path) {
+        return false;
+    }
+    try {
+        var file = new File(path);
+        return file.exists;
+    } catch (error) {
+        return false;
+    }
+}
+
+function ensureSlateBuilderBin() {
+    try {
+        if (!app || !app.project || !app.project.rootItem) {
+            return null;
+        }
+        var root = app.project.rootItem;
+        var targetName = 'Slate Builder Assets';
+        try {
+            if (root.children && typeof root.children.numItems !== 'undefined') {
+                for (var i = 0; i < root.children.numItems; i++) {
+                    var child = root.children[i];
+                    if (child && child.name === targetName) {
+                        return child;
+                    }
+                }
+            }
+        } catch (_) {}
+
+        if (root.createBin) {
+            var bin = root.createBin(targetName);
+            if (bin) {
+                $.writeln('Created Slate Builder asset bin: ' + targetName);
+                return bin;
+            }
+        }
+        if (app.project.createBin) {
+            var created = app.project.createBin(targetName);
+            if (created) {
+                $.writeln('Created Slate Builder asset bin via project.createBin');
+                return created;
+            }
+        }
+    } catch (binError) {
+        $.writeln('ensureSlateBuilderBin error: ' + binError.toString());
+    }
+    return null;
+}
+
+function normalizeFsPath(path) {
+    if (!path) {
+        return path;
+    }
+    try {
+        var file = new File(path);
+        if (file.exists) {
+            return file.fsName;
+        }
+        return file.fsName; // fsName may still be useful even if file not found
+    } catch (error) {
+        $.writeln('normalizeFsPath fallback for ' + path + ': ' + error.toString());
+        try {
+            return decodeURI(path);
+        } catch (decodeError) {
+            return path;
+        }
+    }
+}
+
+function todayMDY() {
+    var d = new Date();
+    var mm = (d.getMonth() + 1).toString();
+    var dd = d.getDate().toString();
+    var yyyy = d.getFullYear().toString();
+    return mm + "/" + dd + "/" + yyyy;
+}
+
+function normalizeDateString(value) {
+    if (!value) {
+        return '';
+    }
+    try {
+        var parts = String(value).split(/[\/-]/);
+        if (parts.length === 3) {
+            var month = parts[0];
+            var day = parts[1];
+            var year = parts[2];
+            if (year.length === 2) {
+                year = '20' + year;
+            }
+            var mm = ('0' + parseInt(month, 10)).slice(-2);
+            var dd = ('0' + parseInt(day, 10)).slice(-2);
+            return mm + '/' + dd + '/' + year;
+        }
+    } catch (_) {}
+    return String(value);
+}
+
+function setTrackItemTimeRange(clip, startTicks, endTicks) {
+    try {
+        if (!clip) {
+            return;
+        }
+        if (clip.start && typeof clip.start === 'object' && typeof clip.start.ticks !== 'undefined') {
+            var startTime = clip.start;
+            startTime.ticks = startTicks;
+            clip.start = startTime;
+        }
+        if (clip.end && typeof clip.end === 'object' && typeof clip.end.ticks !== 'undefined') {
+            var endTime = clip.end;
+            endTime.ticks = endTicks;
+            clip.end = endTime;
+        }
+        if (clip.inPoint && typeof clip.inPoint === 'object' && typeof clip.inPoint.ticks !== 'undefined') {
+            var inPoint = clip.inPoint;
+            inPoint.ticks = 0;
+            clip.inPoint = inPoint;
+        }
+        if (clip.outPoint && typeof clip.outPoint === 'object' && typeof clip.outPoint.ticks !== 'undefined') {
+            var outPoint = clip.outPoint;
+            outPoint.ticks = Math.max(0, endTicks - startTicks);
+            clip.outPoint = outPoint;
+        }
+        if (clip.duration && typeof clip.duration === 'object' && typeof clip.duration.ticks !== 'undefined') {
+            var duration = clip.duration;
+            duration.ticks = Math.max(0, endTicks - startTicks);
+            clip.duration = duration;
+        }
+    } catch (e) {
+        $.writeln('setTrackItemTimeRange error: ' + e.toString());
+    }
+}
+
+function failsafeLog(message) {
+    try {
+        var logFile = new File(Folder.myDocuments.fullName + '/SlateBuilderLogs/failsafe-log.txt');
+        logFile.open('a');
+        logFile.encoding = 'UTF8';
+        logFile.writeln(new Date().toTimeString() + ': ' + message);
+        logFile.close();
+    } catch (e) {
+        // Cannot log, something is very wrong.
+    }
+}
+
+
+function persistDebugLog(logName, logLines) {
+    try {
+        if (!Folder || !File) {
+            return null;
+        }
+        var documents = Folder.myDocuments;
+        if (!documents || !documents.exists) {
+            return null;
+        }
+
+        var baseFolder = new Folder(documents.fullName + '/SlateBuilderLogs');
+        if (!baseFolder.exists) {
+            baseFolder.create();
+        }
+
+        var filePath = baseFolder.fullName + '/' + logName + '.txt';
+        var file = new File(filePath);
+        file.encoding = 'UTF8';
+        if (file.open('w')) {
+            try {
+                var text = Array.isArray(logLines) ? logLines.join('\\n') : String(logLines);
+                file.write(text);
+            } finally {
+                file.close();
+            }
+            return filePath;
+        }
+    } catch (e) {
+        // fail silently
+    }
+    return null;
+}
+
+function setClipMetadata(clip, key, value) {
+    try {
+        if (clip.setMetadataValue) {
+            clip.setMetadataValue(key, value);
+            return;
+        }
+        if (clip.projectItem && clip.projectItem.setMetadataValue) {
+            clip.projectItem.setMetadataValue(key, value);
+        }
+    } catch (error) {
+        // Ignore metadata errors
+    }
+}
+
+function findProjectItemRecursive(projectItem, matcher) {
+    if (!projectItem || !matcher) {
+        return null;
+    }
+
+    try {
+        if (matcher(projectItem)) {
+            return projectItem;
+        }
+    } catch (_) {}
+
+    try {
+        if (projectItem.children && typeof projectItem.children.numItems !== 'undefined') {
+            for (var i = 0; i < projectItem.children.numItems; i++) {
+                var child = projectItem.children[i];
+                var found = findProjectItemRecursive(child, matcher);
+                if (found) {
+                    return found;
+                }
+            }
+        }
+    } catch (_) {}
+
+    return null;
+}
