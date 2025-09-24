@@ -12,11 +12,6 @@ var slateBuilderMetadata = "X-SlateBuilder";
 var builtClips = [];
 var cachedMogrtPath = null;
 var gExtensionPath = null; // Global to store path from panel
-var cachedBarsAndToneItem = null;
-var barsAndToneMissingLogged = false;
-var cachedBlackVideoItem = null; // Reset cache to force regeneration
-var blackImportAttempted = false; // Track if we've already tried importing BLACK.png
-var blackVideoMissingLogged = false;
 
 var qeDomEnabled = false;
 var cachedExtensionPath = null;

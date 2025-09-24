@@ -189,41 +189,13 @@ function computeSlateTimings(sequence, count, options) {
                 $.writeln('59.94fps non-drop frame precision: Using 300 frames for 5-second black duration (was ' + secondsToFrameCount(blackSeconds) + ')');
             }
         }
-    } else {
-        // Keep 302 frame override for testing other frame rates
-        if (slateSeconds === 5) {
-            slateFrames = 302;
-            $.writeln('Override: Using 302 frames for 5-second slate duration (was ' + secondsToFrameCount(slateSeconds) + ')');
-        }
-        if (blackSeconds === 5) {
-            blackFrames = 302;
-            $.writeln('Override: Using 302 frames for 5-second black duration (was ' + secondsToFrameCount(blackSeconds) + ')');
-        }
     }
     var intervalSeconds = intervalMinutes * 60;
     var intervalFrames = Math.round(intervalSeconds * frameRate);
     if (!isFinite(intervalFrames) || intervalFrames <= 0) {
         intervalFrames = slateFrames + blackFrames;
     }
-    
-    // Fix 59.94 fps interval math for drop frame timecode
-    var dropFrame = detectDropFrame(sequence, null);
-    if (Math.abs(frameRate - 59.9400599400599) < 0.001 && intervalMinutes === 1) {
-        if (dropFrame) {
-            // For drop frame, calculate exact frames between minute boundaries
-            // From 00:59:50:00 to 01:00:50:00 should be exactly 1 minute in drop frame timecode
-            var startTimecode = "00:59:50:00";
-            var endTimecode = "01:00:50:00";
-            var startFrames = framesFromTimecodeComponents(0, 59, 50, 0, frameRate, dropFrame);
-            var endFrames = framesFromTimecodeComponents(1, 0, 50, 0, frameRate, dropFrame);
-            intervalFrames = endFrames - startFrames;
-            $.writeln('59.94fps drop frame correction: Using ' + intervalFrames + ' frames for 1-minute interval (calculated from timecode boundaries)');
-        } else {
-            // Non-drop frame 59.94: use exact calculation
-            intervalFrames = 3600;
-            $.writeln('59.94fps non-drop frame correction: Using 3600 frames for 1-minute interval (was ' + Math.round(60 * frameRate) + ')');
-        }
-    }
+
     if (intervalFrames < (slateFrames + blackFrames)) {
         $.writeln("Interval minutes too small for slate+black duration; extending spacing automatically.");
         intervalFrames = slateFrames + blackFrames;
@@ -247,8 +219,29 @@ function computeSlateTimings(sequence, count, options) {
     $.writeln('================================');
 
     var placements = [];
+    var dropFrame59 = detectDropFrame(sequence, null) && Math.abs(frameRate - 59.9400599400599) < 0.001 && intervalMinutes === 1;
+
     for (var i = 0; i < count; i++) {
-        var slateStart = firstSlateTicks + (i * intervalTicks);
+        var slateStart;
+        if (i === 0) {
+            // First slate always starts at the specified time
+            slateStart = firstSlateTicks;
+        } else if (i === 1 && dropFrame59) {
+            // Second slate (first interval) gets +4 frames for 59.94 drop frame
+            var firstIntervalTicks = intervalTicks + (frameDurationTicks * 4);
+            slateStart = firstSlateTicks + firstIntervalTicks;
+            $.writeln('First interval correction: +4 frames for 59.94 drop frame (' + (intervalTicks / frameDurationTicks) + ' + 4 = ' + (firstIntervalTicks / frameDurationTicks) + ' frames)');
+        } else {
+            // All subsequent slates use standard intervals from the adjusted second position
+            var basePosition;
+            if (dropFrame59) {
+                basePosition = firstSlateTicks + (intervalTicks + (frameDurationTicks * 4)) + ((i - 2) * intervalTicks);
+            } else {
+                basePosition = firstSlateTicks + (i * intervalTicks);
+            }
+            slateStart = basePosition;
+        }
+
         var blackStart = slateStart + slateDurationTicks;
         var blackEnd = blackStart + blackDurationTicks;
         $.writeln('Slate ' + (i + 1) + ' timing: slateStart=' + ticksToTime(slateStart) + ', blackStart=' + ticksToTime(blackStart) + ', blackEnd=' + ticksToTime(blackEnd));
