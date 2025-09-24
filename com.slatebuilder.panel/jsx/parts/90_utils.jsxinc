@@ -25,16 +25,11 @@ function getSequenceFromContext(sequence) {
 }
 
 function clearBlackVideoCache() {
-    cachedBlackVideoItem = null;
-    blackVideoMissingLogged = false;
-    blackImportAttempted = false; // Reset import attempt flag
-    $.writeln('Black video cache cleared - will regenerate with correct duration');
+    // Simple imports don't use cache - this is a compatibility stub
 }
 
 function clearToneAudioCache() {
-    cachedBarsAndToneItem = null;
-    barsAndToneMissingLogged = false;
-    $.writeln('Tone audio cache cleared - will regenerate');
+    // Simple imports don't use cache - this is a compatibility stub
 }
 
 function setClipMetadata(clip, key, value) {

@@ -34,17 +34,30 @@ function simpleImportBlackPng() {
         failsafeLog("🔧 DEBUG: Could not determine extension root: " + pathError.toString());
     }
     
-    // Try known locations for BLACK.png
+    // Try known locations for BLACK.png (all relative to extension root)
     var candidates = [];
     if (extensionRoot && extensionRoot.exists) {
         candidates.push(extensionRoot.fsName + "/BLACK.png");
     }
-    // Fallback paths
-    candidates.push("/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/BLACK.png");
+    
+    // Fallback: Try standard CEP extension locations (cross-platform)
+    try {
+        // Get user's home directory dynamically
+        var homeFolder = Folder.myDocuments.parent; // Gets user home folder
+        var userCEPPath = homeFolder.fsName + "/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/BLACK.png";
+        candidates.push(userCEPPath);
+    } catch (_) {}
+    
+    // System-wide CEP location (macOS)
     candidates.push("/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/BLACK.png");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/com.slatebuilder.panel/BLACK.png");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/BLACK.png");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/dist/com.slatebuilder.panel/BLACK.png");
+    
+    // Windows CEP locations
+    try {
+        var programFiles = new Folder("C:/Program Files (x86)/Common Files/Adobe/CEP/extensions/com.slatebuilder.panel");
+        if (programFiles.exists) {
+            candidates.push(programFiles.fsName + "/BLACK.png");
+        }
+    } catch (_) {}
     
     for (var i = 0; i < candidates.length; i++) {
         var path = candidates[i];
@@ -115,17 +128,30 @@ function simpleImportToneWav() {
         failsafeLog("🔧 DEBUG: Could not determine extension root: " + pathError.toString());
     }
     
-    // Try known locations for tone.wav
+    // Try known locations for tone.wav (all relative to extension root)
     var candidates = [];
     if (extensionRoot && extensionRoot.exists) {
         candidates.push(extensionRoot.fsName + "/tone.wav");
     }
-    // Fallback paths
-    candidates.push("/Users/craigrusso/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav");
+    
+    // Fallback: Try standard CEP extension locations (cross-platform)
+    try {
+        // Get user's home directory dynamically
+        var homeFolder = Folder.myDocuments.parent; // Gets user home folder
+        var userCEPPath = homeFolder.fsName + "/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav";
+        candidates.push(userCEPPath);
+    } catch (_) {}
+    
+    // System-wide CEP location (macOS)
     candidates.push("/Library/Application Support/Adobe/CEP/extensions/com.slatebuilder.panel/tone.wav");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/com.slatebuilder.panel/tone.wav");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/AE_SLATES/tone.wav");
-    candidates.push("/Users/craigrusso/SynologyDrive/SCRIPTS/SLATE_BUILDER_EXTENSION/dist/com.slatebuilder.panel/tone.wav");
+    
+    // Windows CEP locations
+    try {
+        var programFiles = new Folder("C:/Program Files (x86)/Common Files/Adobe/CEP/extensions/com.slatebuilder.panel");
+        if (programFiles.exists) {
+            candidates.push(programFiles.fsName + "/tone.wav");
+        }
+    } catch (_) {}
     
     for (var i = 0; i < candidates.length; i++) {
         var path = candidates[i];
@@ -168,24 +194,27 @@ function simpleInsertBlackVideo(sequence, blackItem, startTicks, durationTicks, 
         failsafeLog("🔧 ERROR: No black item to insert");
         return null;
     }
-    
+
     try {
-        failsafeLog("🔧 DEBUG: Inserting black video at " + ticksToTime(startTicks) + " for " + (durationTicks / 254016000000) + " seconds");
-        
+        failsafeLog("🔧 DEBUG: Inserting black video at " + ticksToTime(startTicks) + " for " + (durationTicks / ticksPerSecond()) + " seconds");
+
         var track = sequence.videoTracks[trackIndex];
         if (!track) {
             failsafeLog("🔧 ERROR: Video track " + trackIndex + " not found");
             return null;
         }
-        
+
         var startSeconds = startTicks / ticksPerSecond();
         var clip = track.insertClip(blackItem, startSeconds);
         if (clip) {
+            // Set proper name for identification
+            clip.name = "BLACK - " + ticksToTime(startTicks);
+
             // Set duration
             if (clip.end && typeof clip.end === 'object' && typeof clip.end.ticks !== 'undefined') {
                 clip.end.ticks = startTicks + durationTicks;
             }
-            failsafeLog("🔧 SUCCESS: Black video inserted");
+            failsafeLog("🔧 SUCCESS: Black video inserted with name: " + clip.name);
             return clip;
         } else {
             failsafeLog("🔧 ERROR: Failed to insert black video");

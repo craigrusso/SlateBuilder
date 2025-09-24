@@ -49,6 +49,7 @@ const DEFAULT_SEQUENCE_OPTIONS: SequenceOptions = {
 };
 
 export default function App(): JSX.Element {
+  const [isInitialized, setIsInitialized] = useState(false);
   const [inputText, setInputText] = useState('');
   const [parsedInput, setParsedInput] = useState<ParsedInput | null>(null);
   const [slateSpecs, setSlateSpecs] = useState<SlateSpec[]>([]);
@@ -75,9 +76,14 @@ export default function App(): JSX.Element {
           if (logos.length > 0) {
             setSelectedLogoId(logos[0].id);
           }
+          // Mark as initialized after logos are loaded
+          setIsInitialized(true);
         }
       } catch (error) {
         console.warn('Failed to load saved logos:', error);
+        if (isMounted) {
+          setIsInitialized(true); // Still mark as initialized even if logos fail
+        }
       }
     };
 
@@ -234,6 +240,18 @@ export default function App(): JSX.Element {
       console.error('Undo failed:', error);
     }
   }, [sequenceOptions]);
+
+  // Show minimal loading state while React initializes
+  if (!isInitialized) {
+    return (
+      <div className="slate-builder-app" style={{ opacity: 0.7 }}>
+        <div className="app-header">
+          <h1>Slate Builder</h1>
+          <p>Initializing...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="slate-builder-app">

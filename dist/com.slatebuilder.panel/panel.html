@@ -445,14 +445,63 @@ Format: DATE,MATCHUP,DESCRIPTION,EVS,MUSIC"></textarea>
     <!-- Fix CEP module loading conflicts (nodejs enabled causes issues) -->
     <script>if (typeof module === 'object') {window.module = module; module = undefined;}</script>
     <script>if (typeof exports === 'object') {window.exports = exports; exports = undefined;}</script>
-    
+
+    <!-- Debug loading status -->
+    <script>
+        console.log('Panel HTML loading started...');
+
+        // Add loading indicator
+        function showLoadingIndicator() {
+            if (!document.getElementById('loadingIndicator')) {
+                const loading = document.createElement('div');
+                loading.id = 'loadingIndicator';
+                loading.innerHTML = '<div style="position:fixed;top:0;left:0;width:100%;height:100%;background:#1a1a1a;color:#00a8ff;display:flex;align-items:center;justify-content:center;font-size:14px;z-index:10000;">Loading Slate Builder...</div>';
+                document.body.appendChild(loading);
+            }
+        }
+
+        // Remove loading indicator
+        function hideLoadingIndicator() {
+            const loading = document.getElementById('loadingIndicator');
+            if (loading) loading.remove();
+        }
+
+        showLoadingIndicator();
+
+        // Set timeout to show error if loading takes too long
+        setTimeout(() => {
+            if (document.getElementById('loadingIndicator')) {
+                const loading = document.getElementById('loadingIndicator');
+                if (loading) {
+                    loading.innerHTML = '<div style="position:fixed;top:0;left:0;width:100%;height:100%;background:#1a1a1a;color:#ff453a;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;z-index:10000;padding:20px;text-align:center;"><h3>Extension Loading Issue</h3><p>The extension is taking longer than expected to load.</p><p>Try closing and reopening the panel.</p><button onclick="location.reload()" style="margin-top:15px;padding:8px 16px;background:#007acc;color:white;border:none;border-radius:3px;cursor:pointer;">Retry</button></div>';
+                }
+            }
+        }, 5000);
+
+        window.addEventListener('load', () => console.log('Panel HTML loaded'));
+    </script>
+
     <!-- Extension scripts -->
-    <script src="lib/CSInterface.js"></script>
-    <script src="js/JSXBridge.js"></script>
-    <script src="panel-bundled.js"></script>
-    
+    <script src="lib/CSInterface.js" onerror="console.error('Failed to load CSInterface.js')"></script>
+    <script src="js/JSXBridge.js" onerror="console.error('Failed to load JSXBridge.js')"></script>
+    <script src="panel-bundled.js" onerror="console.error('Failed to load panel-bundled.js')"></script>
+
     <!-- Restore modules after loading -->
     <script>if (window.module) module = window.module;</script>
     <script>if (window.exports) exports = window.exports;</script>
+
+    <!-- Hide loading indicator when extension initializes -->
+    <script>
+        // Listen for extension initialization
+        if (typeof window !== 'undefined') {
+            const originalConsoleLog = console.log;
+            console.log = function() {
+                originalConsoleLog.apply(console, arguments);
+                if (arguments[0] && arguments[0].includes('initialized successfully')) {
+                    hideLoadingIndicator();
+                }
+            };
+        }
+    </script>
 </body>
 </html>

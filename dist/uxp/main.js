@@ -8660,6 +8660,7 @@ var DEFAULT_SEQUENCE_OPTIONS = {
   timecodeStart: "00:59:30:00"
 };
 function App() {
+  const [isInitialized, setIsInitialized] = (0, import_react5.useState)(false);
   const [inputText, setInputText] = (0, import_react5.useState)("");
   const [parsedInput, setParsedInput] = (0, import_react5.useState)(null);
   const [slateSpecs, setSlateSpecs] = (0, import_react5.useState)([]);
@@ -8684,9 +8685,13 @@ function App() {
           if (logos.length > 0) {
             setSelectedLogoId(logos[0].id);
           }
+          setIsInitialized(true);
         }
       } catch (error) {
         console.warn("Failed to load saved logos:", error);
+        if (isMounted) {
+          setIsInitialized(true);
+        }
       }
     };
     hydrateLogos();
@@ -8815,6 +8820,9 @@ function App() {
       console.error("Undo failed:", error);
     }
   }, [sequenceOptions]);
+  if (!isInitialized) {
+    return /* @__PURE__ */ import_react5.default.createElement("div", { className: "slate-builder-app", style: { opacity: 0.7 } }, /* @__PURE__ */ import_react5.default.createElement("div", { className: "app-header" }, /* @__PURE__ */ import_react5.default.createElement("h1", null, "Slate Builder"), /* @__PURE__ */ import_react5.default.createElement("p", null, "Initializing...")));
+  }
   return /* @__PURE__ */ import_react5.default.createElement("div", { className: "slate-builder-app" }, /* @__PURE__ */ import_react5.default.createElement("div", { className: "app-header" }, /* @__PURE__ */ import_react5.default.createElement("h1", null, "Slate Builder"), /* @__PURE__ */ import_react5.default.createElement("p", null, "Create positioned slates with precise timing")), /* @__PURE__ */ import_react5.default.createElement(
     InputPane,
     {

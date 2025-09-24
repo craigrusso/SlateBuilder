@@ -159,7 +159,7 @@ function computeSlateTimings(sequence, count, options) {
     var slateFrames = secondsToFrameCount(slateSeconds);
     var blackFrames = secondsToFrameCount(blackSeconds);
     
-    // Precise frame calculation for 59.94 fps sequences  
+    // Precise frame calculation for 59.94 fps sequences
     var dropFrame = detectDropFrame(sequence, null);
     if (Math.abs(frameRate - 59.9400599400599) < 0.001) {
         if (dropFrame) {
@@ -226,20 +226,17 @@ function computeSlateTimings(sequence, count, options) {
         if (i === 0) {
             // First slate always starts at the specified time
             slateStart = firstSlateTicks;
-        } else if (i === 1 && dropFrame59) {
-            // Second slate (first interval) gets +4 frames for 59.94 drop frame
-            var firstIntervalTicks = intervalTicks + (frameDurationTicks * 4);
-            slateStart = firstSlateTicks + firstIntervalTicks;
-            $.writeln('First interval correction: +4 frames for 59.94 drop frame (' + (intervalTicks / frameDurationTicks) + ' + 4 = ' + (firstIntervalTicks / frameDurationTicks) + ' frames)');
-        } else {
-            // All subsequent slates use standard intervals from the adjusted second position
-            var basePosition;
-            if (dropFrame59) {
-                basePosition = firstSlateTicks + (intervalTicks + (frameDurationTicks * 4)) + ((i - 2) * intervalTicks);
-            } else {
-                basePosition = firstSlateTicks + (i * intervalTicks);
+        } else if (dropFrame59) {
+            // Apply the 4-frame correction once and preserve regular spacing afterwards
+            var extraFrameTicks = frameDurationTicks * 4;
+            slateStart = firstSlateTicks + (i * intervalTicks) + extraFrameTicks;
+            if (i === 1) {
+                var firstIntervalTicks = intervalTicks + extraFrameTicks;
+                $.writeln('First interval correction: +4 frames for 59.94 drop frame (' + (intervalTicks / frameDurationTicks) + ' + 4 = ' + (firstIntervalTicks / frameDurationTicks) + ' frames)');
             }
-            slateStart = basePosition;
+        } else {
+            // Non-dropframe spacing
+            slateStart = firstSlateTicks + (i * intervalTicks);
         }
 
         var blackStart = slateStart + slateDurationTicks;
@@ -519,6 +516,7 @@ buildSlatesInTimeline = function(dataString) {
             var blackStartTicks = placement.blackStart;
             var blackDurationTicks = placementPlan.blackDurationTicks;
             var pictureStartTicks = placement.contentStart;
+
 
             $.writeln("Attempting to insert MOGRT at: " + ticksToTime(slateStartTicks) +
                       " (ticks=" + slateStartTicks + ", videoTrackOffset=" + videoTrackOffset +

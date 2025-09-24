@@ -9,7 +9,7 @@
     
     <ExecutionEnvironment>
         <HostList>
-            <Host Name="PPRO" Version="[25.0,99.9]"/>
+            <Host Name="PPRO" Version="[24.0,99.9]"/>
         </HostList>
         <LocaleList>
             <Locale Code="All"/>
@@ -59,4 +59,20 @@
         </ExtendScript>
         <LocalStorage/>
     </ExtensionPermissions>
+    
+    <!-- Developer Metadata for Adobe Extension Store -->
+    <DeveloperInfo>
+        <Name>Craig P. Russo</Name>
+        <Email>craig@cr2creative.com</Email>
+        <Company>CR2 Creative</Company>
+        <Website>https://cr2creative.com</Website>
+    </DeveloperInfo>
+    
+    <ExtensionDescription>
+        <Name>Slate Builder</Name>
+        <Description>Professional slate generation tool for Adobe Premiere Pro. Create broadcast-quality slates with CSV import functionality for efficient workflow management.</Description>
+        <Category>Utility</Category>
+        <Version>1.0.0</Version>
+        <Keywords>slate,broadcast,video,production,workflow,CSV,import</Keywords>
+    </ExtensionDescription>
 </ExtensionManifest>

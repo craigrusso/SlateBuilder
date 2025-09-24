@@ -14,12 +14,19 @@ mkdir -p dist/com.slatebuilder.panel/lib
 mkdir -p dist/com.slatebuilder.panel/CSXS
 mkdir -p dist/com.slatebuilder.panel/mogrt
 
+# Build browser bundle from modular source files
+echo "🔨 Building browser bundle..."
+if [ -f "scripts/build-browser-bundle.js" ]; then
+    node scripts/build-browser-bundle.js
+    echo "✅ Browser bundle built from modular files"
+else
+    echo "⚠️ Browser bundle script not found, using existing bundle"
+fi
+
 # Copy main files
 echo "📋 Copying main files..."
 cp com.slatebuilder.panel/panel.html dist/com.slatebuilder.panel/
-cp com.slatebuilder.panel/panel.js dist/com.slatebuilder.panel/
 cp com.slatebuilder.panel/panel-bundled.js dist/com.slatebuilder.panel/
-cp com.slatebuilder.panel/panel-standalone.js dist/com.slatebuilder.panel/
 
 # Copy JSX files
 echo "📋 Copying JSX files..."
@@ -96,7 +103,7 @@ fi
 echo "🔍 Verifying build..."
 critical_files=(
     "dist/com.slatebuilder.panel/panel.html"
-    "dist/com.slatebuilder.panel/panel.js"
+    "dist/com.slatebuilder.panel/panel-bundled.js"
     "dist/com.slatebuilder.panel/jsx/parseInput.jsx"
     "dist/com.slatebuilder.panel/jsx/utils.jsx"
     "dist/com.slatebuilder.panel/js/JSXBridge.js"
