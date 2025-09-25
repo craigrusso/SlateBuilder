@@ -131,8 +131,10 @@ export function refreshLogoPreview(info, context) {
 
     if (info && info.storedPath && isDisplayableImage(info.storedPath) && context.pathExists(info.storedPath)) {
         previewLogo.src = pathToFileUri(info.storedPath, context);
+        previewLogo.classList.add('visible');
     } else {
         previewLogo.src = context.defaultLogoDataURI;
+        previewLogo.classList.remove('visible');
     }
 }
 

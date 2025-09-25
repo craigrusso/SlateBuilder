@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.slatebuilder.panel" 
+<ExtensionManifest Version="9.0" ExtensionBundleId="com.slatebuilder.panel"
     ExtensionBundleVersion="1.0.0" ExtensionBundleName="Slate Builder" ID="com.slatebuilder.panel"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-    
+
     <ExtensionList>
         <Extension Id="com.slatebuilder.panel" Version="1.0.0"/>
     </ExtensionList>
-    
+
     <ExecutionEnvironment>
         <HostList>
             <Host Name="PPRO" Version="[24.0,99.9]"/>
@@ -18,7 +18,7 @@
             <RequiredRuntime Name="CSXS" Version="12.0"/>
         </RequiredRuntimeList>
     </ExecutionEnvironment>
-    
+
     <DispatchInfoList>
         <Extension Id="com.slatebuilder.panel">
             <DispatchInfo>
@@ -45,7 +45,7 @@
             </DispatchInfo>
         </Extension>
     </DispatchInfoList>
-    
+
     <ExtensionPermissions>
         <Network>
             <Access>
@@ -59,15 +59,14 @@
         </ExtendScript>
         <LocalStorage/>
     </ExtensionPermissions>
-    
-    <!-- Developer Metadata for Adobe Extension Store -->
+
     <DeveloperInfo>
         <Name>Craig P. Russo</Name>
         <Email>craig@cr2creative.com</Email>
         <Company>CR2 Creative</Company>
         <Website>https://cr2creative.com</Website>
     </DeveloperInfo>
-    
+
     <ExtensionDescription>
         <Name>Slate Builder</Name>
         <Description>Professional slate generation tool for Adobe Premiere Pro. Create broadcast-quality slates with CSV import functionality for efficient workflow management.</Description>

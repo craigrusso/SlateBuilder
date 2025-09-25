@@ -546,9 +546,15 @@ class SlateBuilderCEP {
             this.bindEventHandlers();
             await this.testJSXFunctions();
             ui.showMessage('✅ Slate Builder initialized successfully', 'success');
+            if (typeof window.hideLoadingIndicator === 'function') {
+                window.hideLoadingIndicator();
+            }
         } catch (error) {
             console.error('Extension initialization error:', error);
             ui.showMessage(`❌ Initialization failed: ${error.message}`, 'error');
+            if (typeof window.hideLoadingIndicator === 'function') {
+                window.hideLoadingIndicator();
+            }
         }
     }
     
@@ -687,7 +693,11 @@ class SlateBuilderCEP {
     
     handleInitializationError(error) {
         console.error('Initialization error:', error);
-        
+
+        if (typeof window.hideLoadingIndicator === 'function') {
+            window.hideLoadingIndicator();
+        }
+
         const body = document.body;
         if (body) {
             body.innerHTML = `
@@ -708,6 +718,7 @@ class SlateBuilderCEP {
         }
     }
 }
+
 
 
 // === INIT ===
