@@ -42,3 +42,6 @@ npm run validate # Full validation (lint + line count + tests)
 - **CEP Fallback**: ExtendScript backup for unsupported UXP features
 - **Mogrt Template**: Four-layer text template for fallback scenarios
 - **300 Line Limit**: All modules enforced to stay under 300 lines
+## License
+
+Released under the MIT License — same terms as the Forward Flow (Echelon) project.
